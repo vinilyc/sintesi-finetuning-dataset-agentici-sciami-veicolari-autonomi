@@ -1,0 +1,23 @@
+# Project paths configuration
+project_root: D:/studio-per-la-tesi
+
+# Simulators
+carla:
+  root: D:/CARLA/WindowsNoEditor
+  executable: D:/CARLA/WindowsNoEditor/CarlaUE4.exe
+  python_api: D:/CARLA/WindowsNoEditor/PythonAPI
+  egg: D:/CARLA/WindowsNoEditor/PythonAPI/carla/dist
+
+sumo:
+  home: C:/Program Files (x86)/Eclipse/Sumo
+  bin: C:/Program Files (x86)/Eclipse/Sumo/bin
+  tools: C:/Program Files (x86)/Eclipse/Sumo/tools
+
+# Data
+data:
+  raw: D:/studio-per-la-tesi/data/raw
+  processed: D:/studio-per-la-tesi/data/processed
+  splits: D:/studio-per-la-tesi/data/splits
+
+# Scenarios
+scenarios: D:/studio-per-la-tesi/configs/scenarios

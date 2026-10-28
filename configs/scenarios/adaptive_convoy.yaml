@@ -1,0 +1,55 @@
+# Scenario 3 - adaptive convoy (platooning) on a two-lane highway.
+name: adaptive_convoy
+description: >
+  A platoon follows a mission speed profile with CACC gap control and must
+  adapt to hard braking ahead, cut-ins, V2V degradation, speed-limit changes
+  and join requests.
+
+simulation:
+  step_length: 0.1
+  duration: 120.0
+  decision_interval: 0.5
+  outcome_horizon: 1.0
+  time_to_teleport: 60.0
+
+perception:
+  sensing_range: 100.0
+  position_noise_std: 0.2
+  speed_noise_std: 0.1
+  dropout_prob: 0.0
+  max_neighbors: 8
+
+communication:
+  range: 300.0
+  packet_loss: 0.02
+  latency_steps: 1
+
+profiles: {cautious: 0.0, normal: 1.0, assertive: 0.0}
+
+edge_cases:
+  leader_hard_brake: 0.4    # vehicle ahead of the leader brakes to 8 m/s
+  cut_in: 0.4               # aggressive cut-in between members 1 and 2
+  comm_degradation: 0.3     # 20 s window with 60% packet loss
+  join_request: 0.4         # a connected vehicle asks to join at the tail
+  speed_limit_drop: 0.3     # middle segment limited to 80 km/h
+
+params:
+  segment_lengths: [1200.0, 800.0, 1700.0]
+  speed_limit: 33.33          # 120 km/h
+  reduced_speed_limit: 22.22  # 80 km/h
+  platoon_size: [3, 6]
+  max_platoon_size: 8
+  leader_position: 250.0
+  initial_speed: 25.0
+  initial_gap: 15.0
+  cruise_speed: [24.0, 31.0]
+  speed_changes: 2
+  background_flow: [300.0, 900.0]
+  cacc_headway: 0.6
+  acc_headway: 1.2
+  hard_brake_speed: 8.0
+  hard_brake_decel: 7.0
+  hard_brake_duration: 6.0
+  cut_in_duration: 15.0
+  degraded_packet_loss: 0.6
+  degradation_duration: 20.0

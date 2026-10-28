@@ -1,0 +1,104 @@
+# Fase 1 — Scenari di sciame
+
+Tre scenari parametrici e randomizzabili, ciascuno definito da una classe `Scenario`
+(`src/simulation/scenarios/`) e da una configurazione YAML (`configs/scenarios/`). Ogni episodio è identificato
+dal seed: i parametri espressi come intervallo `[min, max]` vengono campionati uniformemente, e ogni edge case
+si attiva con la probabilità indicata (o viene forzato da riga di comando con `--edge-case`). I parametri
+effettivi dell'episodio sono salvati in `metadata.json → variant`.
+
+Convenzione degli identificativi: `ag_*` = agente connesso (controllato dalla policy, produce record),
+`bg_*` = veicolo legacy o scriptato (guidato da SUMO, osservabile solo dai sensori).
+
+---
+
+## 1. Fusione di corsie (`lane_merge`)
+
+```
+ main_in (2 corsie) ──────────► accel (3 corsie) ──────► main_out (2 corsie)
+                     ramp ──────┘ corsia 0 = accelerazione, termina al nodo "drop"
+```
+
+| Aspetto | Descrizione |
+| --- | --- |
+| Ruoli | `merging` (rampa), `mainline` (autostrada); dopo l'immissione un `merging` diventa `mainline` |
+| Punto di decisione | sulla corsia di accelerazione: immettersi, accelerare/rallentare per allinearsi a un gap, chiedere spazio, prepararsi a fermarsi |
+| Protocollo | `request/merge_gap` unicast al futuro follower → `accept` (con piano `open_gap` o `change_lane_left`) o `reject`; nuovo tentativo dopo 3 s |
+| Accettazione del gap | gap sicuro = gap minimo + headway·v + margine cinematico di frenata, scalato per stile (prudente ×1.2, assertivo ×0.75) |
+| Metriche | tasso di immissioni riuscite, fermate forzate sulla corsia di accelerazione, punto medio di immissione |
+
+| Edge case | Effetto |
+| --- | --- |
+| `dense_traffic` | flusso principale ×1.6 |
+| `non_cooperative` | 40% degli agenti mainline rifiuta le richieste |
+| `comm_loss` | perdita pacchetti 40% |
+| `slow_vehicle` | camion lento sulla corsia destra |
+| `short_accel_lane` | corsia di accelerazione di 70 m |
+
+## 2. Incrocio senza semaforo (`unsignalized_intersection`)
+
+Quattro rami a corsia singola (N, E, S, O) su un nodo `right_before_left`. Gli agenti ignorano le precedenze
+interne di SUMO (`speedMode 23`) e coordinano l'ordine di attraversamento da soli; i veicoli legacy seguono la
+regola della precedenza a destra.
+
+| Aspetto | Descrizione |
+| --- | --- |
+| Ruolo | `crossing` (con flag `emergency` per il mezzo di soccorso) |
+| Zona di coordinamento | 80 m prima della linea di arresto |
+| Protocollo | claim broadcast `request/crossing` a ogni decisione (movimento, ETA, impegno, emergenza, tempo di attesa); `inform/crossing status=cleared` all'uscita; TTL 1.5 s |
+| Priorità (calcolata localmente, antisimmetrica) | impegnato > emergenza > in attesa da più di 5 s (anti-starvation) > ETA minore (margine 1 s) > precedenza a destra > id |
+| Veicoli non connessi | rilevati dai sensori: si cede se sono nell'incrocio o arrivano da destra/di fronte; dopo 5 s di attesa si cede solo a chi non può più fermarsi |
+| Sicurezza | impegno irrevocabile entro la distanza di arresto; risoluzione dei deadlock come ultima risorsa (8 s, id minore) |
+| Metriche | throughput, ritardo medio (agenti e totale), ritardo del mezzo di emergenza, near-miss nell'area di incrocio |
+
+| Edge case | Effetto |
+| --- | --- |
+| `simultaneous_arrival` | quattro agenti, uno per ramo, arrivano contemporaneamente |
+| `emergency_vehicle` | mezzo di soccorso con priorità |
+| `legacy_vehicles` | solo il 40% dei veicoli è connesso |
+| `comm_loss` | perdita pacchetti 35% |
+| `occlusion` | raggio di sensing 30 m e 25% di rilevamenti mancati |
+| `heavy_traffic` | flusso ×1.5 |
+
+## 3. Convoglio adattivo (`adaptive_convoy`)
+
+Autostrada a due corsie, tre segmenti (1200 / 800 / 1700 m); il plotone (3–6 veicoli) viaggia sulla corsia
+destra seguendo un profilo di velocità di missione con 2 cambi casuali.
+
+| Aspetto | Descrizione |
+| --- | --- |
+| Ruoli | `platoon_leader`, `platoon_follower`, `free_agent` (veicolo che chiede di unirsi) |
+| Leader | velocità di riferimento = min(profilo, limite − 1 m/s), frena in anticipo per veicoli lenti e invia `warn/hazard`; gestisce `request/platoon_join`; trasmette `inform/platoon` con la lista dei membri |
+| Follower | CACC: $a = k_g (g - g^*) + k_v (v_{pred} - v) + a_{pred}$, con $g^* = s_0 + h v$, $h = 0.6$ s; con dati V2V del predecessore non aggiornati (> 1 s) passa ad ACC solo sensori con $h = 1.2$ s; in caso di cut-in apre il gap ($h = 1.5$ s) e lo segnala |
+| Join | richiesta al leader → accettazione con indicazione della coda → allineamento sulla corsia sinistra → cambio corsia → ruolo `platoon_follower` |
+| Metriche | RMS dell'errore di gap, gap minimo, amplificazione della decelerazione coda/leader (string stability), cut-in avvenuto, istante di join |
+
+| Edge case | Effetto |
+| --- | --- |
+| `leader_hard_brake` | un veicolo davanti al leader frena a 8 m/s per 6 s |
+| `cut_in` | inserimento aggressivo tra il 1° e il 2° follower per 15 s |
+| `comm_degradation` | finestra di 20 s con perdita pacchetti al 60% |
+| `join_request` | un veicolo connesso chiede di unirsi in coda |
+| `speed_limit_drop` | segmento centrale limitato a 80 km/h |
+
+---
+
+## Validazione sperimentale (10 seed per scenario, edge case casuali)
+
+| Scenario | Decisioni/episodio | Collisioni | Teleport | Note |
+| --- | --- | --- | --- | --- |
+| `lane_merge` | 1.4k–3.2k | 0 | 0 | 100% immissioni riuscite |
+| `unsignalized_intersection` | 0.5k–6.6k | 0 | 0 | ritardo medio 3–27 s (massimo con traffico intenso) |
+| `adaptive_convoy` | 0.7k–1.4k | 0 | 0 | cut-in, frenate e join gestiti |
+
+## Utilizzo
+
+```powershell
+# un episodio per scenario (output in data/raw/<scenario>/<episodio>/)
+.venv\Scripts\python scripts\run_scenario.py lane_merge --episodes 5 --seed 0
+.venv\Scripts\python scripts\run_scenario.py unsignalized_intersection --edge-case emergency_vehicle
+.venv\Scripts\python scripts\run_scenario.py adaptive_convoy --edge-case cut_in --gui   # con sumo-gui
+
+# test (unitari + integrazione SUMO)
+.venv\Scripts\python -m pytest            # tutti
+.venv\Scripts\python -m pytest -m "not sumo"   # solo unitari
+```

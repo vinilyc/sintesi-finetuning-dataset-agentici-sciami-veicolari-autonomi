@@ -1,0 +1,69 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "episode_id": {
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "scenario": {
+      "title": "Scenario",
+      "type": "string"
+    },
+    "seed": {
+      "title": "Seed",
+      "type": "integer"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "sumo_version": {
+      "title": "Sumo Version",
+      "type": "string"
+    },
+    "config": {
+      "additionalProperties": true,
+      "title": "Config",
+      "type": "object"
+    },
+    "variant": {
+      "additionalProperties": true,
+      "title": "Variant",
+      "type": "object"
+    },
+    "n_agents": {
+      "minimum": 0,
+      "title": "N Agents",
+      "type": "integer"
+    },
+    "n_decisions": {
+      "minimum": 0,
+      "title": "N Decisions",
+      "type": "integer"
+    },
+    "metrics": {
+      "additionalProperties": true,
+      "title": "Metrics",
+      "type": "object"
+    }
+  },
+  "required": [
+    "episode_id",
+    "scenario",
+    "seed",
+    "created_at",
+    "sumo_version",
+    "config",
+    "variant",
+    "n_agents",
+    "n_decisions"
+  ],
+  "title": "EpisodeMetadata",
+  "type": "object",
+  "$id": "episode_metadata-v1.0.0"
+}

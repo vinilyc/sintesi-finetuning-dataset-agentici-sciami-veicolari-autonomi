@@ -1,0 +1,31 @@
+# Simulation
+traci
+sumolib
+
+# Data & Validation
+pydantic
+jsonschema
+pyyaml
+pandas
+numpy
+tqdm
+
+# Visualization
+matplotlib
+
+# Data versioning
+dvc
+
+# ML / Fine-tuning
+torch
+torchvision
+transformers
+peft
+trl
+datasets
+accelerate
+bitsandbytes
+
+# Dev
+jupyter
+pytest

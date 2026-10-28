@@ -1,0 +1,93 @@
+"""Integration tests: every scenario runs end-to-end in SUMO and yields valid, consistent traces."""
+
+import json
+
+import pytest
+
+from src.agents.schema import DecisionStep, EpisodeMetadata, Maneuver
+from src.simulation.runner import EpisodeRunner
+from src.simulation.scenarios import SCENARIOS, create_scenario, load_config
+
+pytestmark = pytest.mark.sumo
+
+SPEED_TOLERANCE = 0.5  # [m/s]
+
+
+def _run(name, tmp_path, seed=7, duration=90.0, all_edge_cases=True):
+    config = load_config(name)
+    config.simulation.duration = duration
+    forced = tuple(config.edge_cases) if all_edge_cases else ()
+    scenario = create_scenario(config, seed, forced)
+    return scenario, EpisodeRunner(scenario, tmp_path).run()
+
+
+def _records(result):
+    with open(result.trace_path, encoding="utf-8") as f:
+        return [DecisionStep.model_validate_json(line) for line in f]
+
+
+@pytest.fixture(scope="module", params=sorted(SCENARIOS))
+def episode(request, tmp_path_factory):
+    scenario, result = _run(request.param, tmp_path_factory.mktemp(request.param))
+    return scenario, result, _records(result)
+
+
+def test_configs_cover_the_registry():
+    for name in SCENARIOS:
+        assert load_config(name).name == name
+
+
+def test_episode_produces_valid_traces(episode):
+    scenario, result, records = episode
+    meta = EpisodeMetadata.model_validate(json.loads(result.metadata_path.read_text(encoding="utf-8")))
+    assert records and meta.n_decisions == len(records)
+    assert meta.variant["edge_cases"] == sorted(scenario.config.edge_cases)
+    assert all(scenario.is_agent(r.agent.id) for r in records)
+    assert all(r.outcome is not None for r in records)
+
+
+def test_agents_do_not_collide(episode):
+    _, result, records = episode
+    assert result.metadata.metrics["collisions_involving_agents"] == 0
+    assert not any(r.outcome.collided for r in records)
+
+
+def test_longitudinal_semantics_are_consistent(episode):
+    """'decelerate' never targets a higher speed, 'accelerate' never a lower one."""
+    _, _, records = episode
+    for r in records:
+        v, target = r.perception.ego.speed, r.action.target_speed
+        if r.action.maneuver in (Maneuver.DECELERATE, Maneuver.OPEN_GAP, Maneuver.EMERGENCY_BRAKE):
+            assert target <= v + SPEED_TOLERANCE, (r.agent.id, r.time, r.action)
+        if r.action.maneuver == Maneuver.ACCELERATE:
+            assert target >= v - SPEED_TOLERANCE, (r.agent.id, r.time, r.action)
+
+
+def test_agents_communicate(episode):
+    _, result, records = episode
+    assert result.metadata.metrics["messages"]["delivered"] > 0
+    assert any(r.perception.inbox for r in records)
+
+
+def test_maneuvers_are_diverse(episode):
+    _, _, records = episode
+    assert len({r.action.maneuver for r in records}) >= 3
+
+
+def test_same_seed_reproduces_the_episode(tmp_path):
+    _, a = _run("lane_merge", tmp_path / "a", seed=3, duration=30.0, all_edge_cases=False)
+    _, b = _run("lane_merge", tmp_path / "b", seed=3, duration=30.0, all_edge_cases=False)
+    key = lambda r: (r.time, r.agent.id, r.action.maneuver, r.action.target_speed)  # noqa: E731
+    assert [key(r) for r in _records(a)] == [key(r) for r in _records(b)]
+
+
+def test_scenario_specific_metrics(episode):
+    scenario, result, _ = episode
+    metrics = result.metadata.metrics["scenario"]
+    if scenario.name == "lane_merge":
+        assert metrics["merges_completed"] > 0
+    elif scenario.name == "unsignalized_intersection":
+        assert metrics["throughput"] > 0
+    else:
+        assert metrics["cut_in_performed"] and metrics["joined_at_s"] is not None
+        assert any(e["event"] == "hard_brake" for e in result.metadata.metrics["events"])

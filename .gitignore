@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environment
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Data (tracked by DVC)
+data/raw/
+data/processed/
+data/splits/
+
+# Model checkpoints
+*.pt
+*.pth
+*.bin
+*.safetensors
+checkpoints/
+
+# CARLA
+*.log
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+# DVC
+/data/*.dvc
+
+# Secrets
+.env
+
+# Local tooling
+.claude/
+graphify-out/
+.pytest_cache/
+
+# Documenti personali
+*.docx

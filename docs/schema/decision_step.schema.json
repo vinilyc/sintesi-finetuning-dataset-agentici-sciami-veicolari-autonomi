@@ -1,0 +1,824 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "maneuver": {
+          "$ref": "#/$defs/Maneuver"
+        },
+        "target_speed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None = defer to driver model",
+          "title": "Target Speed"
+        },
+        "lane_change": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Lane Change",
+          "type": "integer"
+        },
+        "messages": {
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "Messages",
+          "type": "array"
+        }
+      },
+      "required": [
+        "maneuver"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "AgentDescriptor": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "vehicle_type": {
+          "title": "Vehicle Type",
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/AgentProfile"
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "vehicle_type",
+        "profile"
+      ],
+      "title": "AgentDescriptor",
+      "type": "object"
+    },
+    "AgentProfile": {
+      "additionalProperties": false,
+      "description": "Behavioural parameters of an agent (source of dataset diversity).",
+      "properties": {
+        "style": {
+          "$ref": "#/$defs/DrivingStyle",
+          "default": "normal"
+        },
+        "cooperative": {
+          "default": true,
+          "title": "Cooperative",
+          "type": "boolean"
+        },
+        "time_headway": {
+          "default": 1.2,
+          "description": "Desired time gap [s]",
+          "exclusiveMinimum": 0,
+          "title": "Time Headway",
+          "type": "number"
+        },
+        "min_gap": {
+          "default": 2.0,
+          "description": "Standstill gap [m]",
+          "minimum": 0,
+          "title": "Min Gap",
+          "type": "number"
+        },
+        "comfort_decel": {
+          "default": 2.5,
+          "description": "Comfortable deceleration [m/s^2]",
+          "exclusiveMinimum": 0,
+          "title": "Comfort Decel",
+          "type": "number"
+        },
+        "emergency": {
+          "default": false,
+          "description": "Emergency vehicle with right of way",
+          "title": "Emergency",
+          "type": "boolean"
+        }
+      },
+      "title": "AgentProfile",
+      "type": "object"
+    },
+    "DrivingStyle": {
+      "enum": [
+        "cautious",
+        "normal",
+        "assertive"
+      ],
+      "title": "DrivingStyle",
+      "type": "string"
+    },
+    "Maneuver": {
+      "enum": [
+        "maintain_speed",
+        "accelerate",
+        "decelerate",
+        "emergency_brake",
+        "stop",
+        "change_lane_left",
+        "change_lane_right",
+        "yield",
+        "proceed",
+        "open_gap",
+        "follow"
+      ],
+      "title": "Maneuver",
+      "type": "string"
+    },
+    "NeighborObservation": {
+      "additionalProperties": false,
+      "description": "A vehicle detected by the on-board sensors (possibly noisy).",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "relation": {
+          "$ref": "#/$defs/Relation"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "speed": {
+          "minimum": 0,
+          "title": "Speed",
+          "type": "number"
+        },
+        "heading": {
+          "title": "Heading",
+          "type": "number"
+        },
+        "lane_id": {
+          "title": "Lane Id",
+          "type": "string"
+        },
+        "distance": {
+          "description": "Centre-to-centre distance [m]",
+          "minimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Bumper-to-bumper gap along the lane [m]",
+          "title": "Gap"
+        },
+        "closing_speed": {
+          "description": "> 0 when the two vehicles approach [m/s]",
+          "title": "Closing Speed",
+          "type": "number"
+        },
+        "ttc": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Time to collision [s]",
+          "title": "Ttc"
+        }
+      },
+      "required": [
+        "id",
+        "relation",
+        "x",
+        "y",
+        "speed",
+        "heading",
+        "lane_id",
+        "distance",
+        "closing_speed"
+      ],
+      "title": "NeighborObservation",
+      "type": "object"
+    },
+    "Option": {
+      "additionalProperties": false,
+      "properties": {
+        "maneuver": {
+          "$ref": "#/$defs/Maneuver"
+        },
+        "target_speed": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Speed"
+        },
+        "feasible": {
+          "default": true,
+          "title": "Feasible",
+          "type": "boolean"
+        },
+        "utility": {
+          "title": "Utility",
+          "type": "number"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "maneuver",
+        "utility"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "Perception": {
+      "additionalProperties": false,
+      "properties": {
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "number"
+        },
+        "ego": {
+          "$ref": "#/$defs/VehicleState"
+        },
+        "neighbors": {
+          "items": {
+            "$ref": "#/$defs/NeighborObservation"
+          },
+          "title": "Neighbors",
+          "type": "array"
+        },
+        "road": {
+          "$ref": "#/$defs/RoadContext"
+        },
+        "inbox": {
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "Inbox",
+          "type": "array"
+        }
+      },
+      "required": [
+        "timestamp",
+        "ego",
+        "road"
+      ],
+      "title": "Perception",
+      "type": "object"
+    },
+    "Performative": {
+      "description": "Communicative act (FIPA-ACL inspired).",
+      "enum": [
+        "inform",
+        "request",
+        "accept",
+        "reject",
+        "warn"
+      ],
+      "title": "Performative",
+      "type": "string"
+    },
+    "Reasoning": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/ReasoningStep"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "risk": {
+          "$ref": "#/$defs/RiskAssessment"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        },
+        "decision": {
+          "$ref": "#/$defs/Maneuver"
+        },
+        "rationale": {
+          "title": "Rationale",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "steps",
+        "risk",
+        "options",
+        "decision",
+        "rationale",
+        "confidence"
+      ],
+      "title": "Reasoning",
+      "type": "object"
+    },
+    "ReasoningKind": {
+      "enum": [
+        "observe",
+        "assess_risk",
+        "recall",
+        "infer_intent",
+        "communicate",
+        "consider_options",
+        "decide"
+      ],
+      "title": "ReasoningKind",
+      "type": "string"
+    },
+    "ReasoningStep": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ReasoningKind"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "title": "ReasoningStep",
+      "type": "object"
+    },
+    "Relation": {
+      "enum": [
+        "lead",
+        "follow",
+        "left_lead",
+        "left_follow",
+        "right_lead",
+        "right_follow",
+        "other"
+      ],
+      "title": "Relation",
+      "type": "string"
+    },
+    "RiskAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/RiskLevel",
+          "default": "none"
+        },
+        "min_ttc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Ttc"
+        },
+        "min_gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Gap"
+        },
+        "factors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Factors",
+          "type": "array"
+        }
+      },
+      "title": "RiskAssessment",
+      "type": "object"
+    },
+    "RiskLevel": {
+      "enum": [
+        "none",
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ],
+      "title": "RiskLevel",
+      "type": "string"
+    },
+    "RoadContext": {
+      "additionalProperties": false,
+      "properties": {
+        "num_lanes": {
+          "minimum": 1,
+          "title": "Num Lanes",
+          "type": "integer"
+        },
+        "speed_limit": {
+          "exclusiveMinimum": 0,
+          "title": "Speed Limit",
+          "type": "number"
+        },
+        "distance_to_lane_end": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Distance To Lane End"
+        },
+        "distance_to_junction": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Distance To Junction"
+        },
+        "in_junction": {
+          "default": false,
+          "title": "In Junction",
+          "type": "boolean"
+        },
+        "junction_center": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Junction Center"
+        },
+        "route_remaining": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Route Remaining",
+          "type": "array"
+        },
+        "extras": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Extras",
+          "type": "object"
+        }
+      },
+      "required": [
+        "num_lanes",
+        "speed_limit"
+      ],
+      "title": "RoadContext",
+      "type": "object"
+    },
+    "Role": {
+      "enum": [
+        "merging",
+        "mainline",
+        "crossing",
+        "platoon_leader",
+        "platoon_follower",
+        "free_agent"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "StepOutcome": {
+      "additionalProperties": false,
+      "description": "What happened ``horizon`` seconds after the decision (filled by the runner).",
+      "properties": {
+        "horizon": {
+          "exclusiveMinimum": 0,
+          "title": "Horizon",
+          "type": "number"
+        },
+        "speed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed"
+        },
+        "lane_changed": {
+          "default": false,
+          "title": "Lane Changed",
+          "type": "boolean"
+        },
+        "collided": {
+          "default": false,
+          "title": "Collided",
+          "type": "boolean"
+        },
+        "left_simulation": {
+          "default": false,
+          "title": "Left Simulation",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "horizon"
+      ],
+      "title": "StepOutcome",
+      "type": "object"
+    },
+    "Topic": {
+      "enum": [
+        "state",
+        "merge_gap",
+        "crossing",
+        "platoon",
+        "platoon_join",
+        "cut_in",
+        "hazard"
+      ],
+      "title": "Topic",
+      "type": "string"
+    },
+    "V2VMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "msg_id": {
+          "title": "Msg Id",
+          "type": "string"
+        },
+        "sender": {
+          "title": "Sender",
+          "type": "string"
+        },
+        "receiver": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None = broadcast",
+          "title": "Receiver"
+        },
+        "performative": {
+          "$ref": "#/$defs/Performative"
+        },
+        "topic": {
+          "$ref": "#/$defs/Topic"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "number"
+        },
+        "in_reply_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Reply To"
+        },
+        "content": {
+          "additionalProperties": true,
+          "title": "Content",
+          "type": "object"
+        }
+      },
+      "required": [
+        "msg_id",
+        "sender",
+        "performative",
+        "topic",
+        "timestamp"
+      ],
+      "title": "V2VMessage",
+      "type": "object"
+    },
+    "VehicleState": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "speed": {
+          "minimum": 0,
+          "title": "Speed",
+          "type": "number"
+        },
+        "acceleration": {
+          "title": "Acceleration",
+          "type": "number"
+        },
+        "heading": {
+          "description": "Degrees, 0 = north, clockwise (SUMO convention)",
+          "title": "Heading",
+          "type": "number"
+        },
+        "edge_id": {
+          "title": "Edge Id",
+          "type": "string"
+        },
+        "lane_id": {
+          "title": "Lane Id",
+          "type": "string"
+        },
+        "lane_index": {
+          "minimum": 0,
+          "title": "Lane Index",
+          "type": "integer"
+        },
+        "lane_position": {
+          "title": "Lane Position",
+          "type": "number"
+        },
+        "length": {
+          "exclusiveMinimum": 0,
+          "title": "Length",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "speed",
+        "acceleration",
+        "heading",
+        "edge_id",
+        "lane_id",
+        "lane_index",
+        "lane_position",
+        "length"
+      ],
+      "title": "VehicleState",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "default": "1.0.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "episode_id": {
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "scenario": {
+      "title": "Scenario",
+      "type": "string"
+    },
+    "step": {
+      "minimum": 0,
+      "title": "Step",
+      "type": "integer"
+    },
+    "time": {
+      "minimum": 0,
+      "title": "Time",
+      "type": "number"
+    },
+    "agent": {
+      "$ref": "#/$defs/AgentDescriptor"
+    },
+    "perception": {
+      "$ref": "#/$defs/Perception"
+    },
+    "reasoning": {
+      "$ref": "#/$defs/Reasoning"
+    },
+    "action": {
+      "$ref": "#/$defs/Action"
+    },
+    "outcome": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/StepOutcome"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "episode_id",
+    "scenario",
+    "step",
+    "time",
+    "agent",
+    "perception",
+    "reasoning",
+    "action"
+  ],
+  "title": "DecisionStep",
+  "type": "object",
+  "$id": "decision_step-v1.0.0"
+}

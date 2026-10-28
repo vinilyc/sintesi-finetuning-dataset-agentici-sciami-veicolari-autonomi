@@ -1,0 +1,52 @@
+# Scenario 1 - cooperative lane merge at a highway on-ramp.
+# Ranges [low, high] are sampled uniformly per episode (seeded).
+name: lane_merge
+description: >
+  Ramp vehicles must leave a finite acceleration lane and merge into a
+  two-lane highway, negotiating gaps with mainline vehicles over V2V.
+
+simulation:
+  step_length: 0.1        # [s]
+  duration: 120.0         # [s]
+  decision_interval: 0.5  # [s] PRA loop period of every agent
+  outcome_horizon: 1.0    # [s] look-ahead used to label decision outcomes
+  time_to_teleport: 60.0
+
+perception:
+  sensing_range: 80.0
+  position_noise_std: 0.2
+  speed_noise_std: 0.1
+  dropout_prob: 0.0
+  max_neighbors: 8
+
+communication:
+  range: 250.0
+  packet_loss: 0.02
+  latency_steps: 1
+
+profiles: {cautious: 0.25, normal: 0.5, assertive: 0.25}
+
+# edge case -> probability of activation in an episode
+edge_cases:
+  dense_traffic: 0.3        # main flow x1.6
+  non_cooperative: 0.3      # 40% of mainline agents reject merge requests
+  comm_loss: 0.2            # packet loss 40%
+  slow_vehicle: 0.2         # slow truck on the right main lane
+  short_accel_lane: 0.2     # acceleration lane of 70 m
+
+params:
+  main_length: 400.0
+  ramp_length: 200.0
+  accel_length: [120.0, 200.0]
+  short_accel_length: 70.0
+  out_length: 300.0
+  main_speed: 27.78         # 100 km/h
+  ramp_speed: 19.44         # 70 km/h
+  main_flow: [900.0, 1800.0]
+  ramp_flow: [300.0, 600.0]
+  connected_ratio: [0.6, 1.0]
+  ramp_connected_ratio: 0.9
+  non_cooperative_ratio: 0.4
+  dense_traffic_factor: 1.6
+  degraded_packet_loss: 0.4
+  traffic_duration: 90.0
