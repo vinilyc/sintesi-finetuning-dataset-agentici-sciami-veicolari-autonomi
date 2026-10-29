@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "1.1.0"  # 1.1.0: belief state of the agent in every decision record
 
 
 class _Model(BaseModel):
@@ -101,7 +101,8 @@ class NeighborObservation(_Model):
     heading: float
     lane_id: str
     distance: float = Field(ge=0, description="Centre-to-centre distance [m]")
-    gap: float | None = Field(None, description="Bumper-to-bumper gap along the lane [m]")
+    gap: float | None = Field(None, description="Bumper-to-bumper gap along the lane [m]; negative on an "
+                                                "adjacent lane when the vehicles overlap (alongside)")
     closing_speed: float = Field(description="> 0 when the two vehicles approach [m/s]")
     ttc: float | None = Field(None, ge=0, description="Time to collision [s]")
 
@@ -279,6 +280,22 @@ class Action(_Model):
 # --------------------------------------------------------------------------- #
 
 
+class BeliefState(_Model):
+    """What the agent knows at decision time beyond the current perception (its memory).
+
+    The expert policies decide also on this state (commitments, waiting time, requests
+    already sent, messages received earlier): a learned policy can imitate them only if
+    it sees it too, so it is recorded with every decision and rendered in the prompt.
+    """
+
+    facts: dict[str, Any] = Field(default_factory=dict, description="policy state, JSON-safe (e.g. waiting_s)")
+    sent: list[V2VMessage] = Field(default_factory=list, description="my messages of the last second")
+    remembered: list[V2VMessage] = Field(
+        default_factory=list, description="latest message per sender and topic still fresh, not in the current inbox")
+    my_requests: list[V2VMessage] = Field(default_factory=list, description="my unicast requests still in memory")
+    replies: list[V2VMessage] = Field(default_factory=list, description="replies received to those requests")
+
+
 class StepOutcome(_Model):
     """What happened ``horizon`` seconds after the decision (filled by the runner)."""
 
@@ -299,6 +316,7 @@ class DecisionStep(_Model):
     perception: Perception
     reasoning: Reasoning
     action: Action
+    belief: BeliefState | None = None
     outcome: StepOutcome | None = None
 
     @model_validator(mode="after")

@@ -46,11 +46,13 @@ def assess_risk(perception: Perception) -> RiskAssessment:
     for n in perception.neighbors:
         if n.ttc is not None and (critical is None or n.ttc < critical.ttc):
             critical = n
-    gaps = [n.gap for n in perception.neighbors if n.gap is not None and n.relation in LANE_RELATIONS]
+    lane_neighbors = [n for n in perception.neighbors if n.gap is not None and n.relation in LANE_RELATIONS]
+    closest = min(lane_neighbors, key=lambda n: n.gap, default=None)
     risk = RiskAssessment(
         level=risk_from_ttc(critical.ttc if critical else None),
         min_ttc=round(critical.ttc, 2) if critical else None,
-        min_gap=round(min(gaps), 2) if gaps else None,
+        # a negative gap on an adjacent lane means "alongside": the gap is then zero
+        min_gap=round(max(closest.gap, 0.0), 2) if closest else None,
     )
     if critical is not None and risk.level != RiskLevel.NONE:
         risk.factors.append(
@@ -59,7 +61,11 @@ def assess_risk(perception: Perception) -> RiskAssessment:
         )
     if risk.min_gap is not None and risk.min_gap < 3.0:
         risk.level = max_risk(risk.level, RiskLevel.MEDIUM)
-        risk.factors.append(f"very small gap of {risk.min_gap:.1f} m")
+        if closest.gap < 0:
+            side = "left" if closest.relation.value.startswith("left") else "right"
+            risk.factors.append(f"{closest.id} is alongside me in the {side} lane")
+        else:
+            risk.factors.append(f"very small gap of {risk.min_gap:.1f} m")
     return risk
 
 

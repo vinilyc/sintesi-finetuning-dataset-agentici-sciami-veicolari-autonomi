@@ -46,8 +46,9 @@ class LaneMergeParams(BaseModel):
 
 
 VTYPES = [
-    dict(id="agent", accel=2.6, decel=4.5, sigma=0.3, length=5.0, minGap=2.0, maxSpeed=36.0,
-         speedDev=0.1, tau=1.0, color="0,200,0"),
+    # Agents choose their own speed: SUMO only keeps a safety layer no stricter than the agent profiles.
+    dict(id="agent", accel=2.6, decel=4.5, sigma=0.0, length=5.0, minGap=2.0, maxSpeed=36.0,
+         speedDev=0.1, tau=0.5, color="0,200,0"),
     dict(id="legacy", accel=2.6, decel=4.5, sigma=0.5, length=5.0, minGap=2.5, maxSpeed=36.0,
          speedDev=0.1, tau=1.0, color="180,180,180"),
     dict(id="truck", vClass="truck", accel=1.0, decel=3.5, sigma=0.3, length=12.0, minGap=2.5,

@@ -8,6 +8,7 @@ build/
 
 # Virtual environment
 .venv/
+.venv-carla/
 
 # IDE
 .vscode/
@@ -49,3 +50,6 @@ graphify-out/
 
 # Documenti personali
 *.docx
+
+# Experiment artifacts (demo episodes, logs, self-improvement rounds): reproducible, kept local
+runs/

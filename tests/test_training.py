@@ -1,0 +1,191 @@
+"""Unit tests of Phase 3: decoding, closed-loop controller, agreement, selection, curriculum."""
+
+from __future__ import annotations
+
+import json
+import random
+
+import pytest
+import torch
+from transformers import Qwen2Config, Qwen2ForCausalLM
+
+from src.agents.policies import MergeAgent
+from src.agents.schema import DecisionStep, Maneuver, Performative, Relation, RiskLevel, Role, Topic
+from src.dataset.formats import decision_payload, render_prompt
+from src.training.config import load_training_config
+from src.training.controller import LearnedController, parse_decision
+from src.training.evaluation import compare, open_loop_metrics
+from src.training.inference import GraphDecoder
+from src.training.rollout import curriculum
+from src.utils.config import CONFIG_DIR
+from tests.conftest import descriptor, ego_state, message, neighbor, perception
+
+
+@pytest.fixture(scope="module")
+def tiny_model():
+    torch.manual_seed(0)
+    config = Qwen2Config(vocab_size=96, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+                         num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256)
+    return Qwen2ForCausalLM(config).eval()
+
+
+def test_static_decoder_equals_greedy_generate(tiny_model):
+    """Left padding, static cache and the in-place mask give the same tokens as ``generate``."""
+    decoder = GraphDecoder(tiny_model, eos_ids=[95], pad_id=0, cache_len=96, max_new_tokens=12, max_batch=4)
+    rng = random.Random(1)
+    prompts = [[rng.randrange(1, 95) for _ in range(n)] for n in (5, 17, 9, 30, 12)]
+    outputs = decoder.generate(prompts)  # 5 prompts with max_batch 4: two chunks, padded bucket
+    for prompt, out in zip(prompts, outputs):
+        ref = tiny_model.generate(torch.tensor([prompt]), max_new_tokens=12, do_sample=False, eos_token_id=95,
+                                  pad_token_id=0)[0, len(prompt):].tolist()
+        assert out == ref[:len(out)] and (len(out) == 12 or ref[len(out)] == 95)
+
+
+def test_decoder_skips_prompts_that_do_not_fit(tiny_model):
+    decoder = GraphDecoder(tiny_model, eos_ids=[95], pad_id=0, cache_len=40, max_new_tokens=12, max_batch=2)
+    assert decoder.generate([[1] * 29, [2] * 5])[0] is None
+
+
+# --------------------------------------------------------------------------- controller
+
+
+def _merge_record(rng, inbox=()) -> tuple[MergeAgent, DecisionStep]:
+    agent = MergeAgent(descriptor("ramp_0", Role.MERGING), rng)
+    p = perception(ego_state(speed=15.0, edge="accel"), [neighbor("main_1", Relation.LEFT_FOLLOW, 4.0, 25.0, 15.0)],
+                   inbox, num_lanes=3, speed_limit=27.8, distance_to_lane_end=30.0,
+                   extras={"segment": "accel", "on_acceleration_lane": True})
+    reasoning, action = agent.step(p)
+    record = DecisionStep(episode_id="e", scenario="lane_merge", step=100, time=10.0, agent=agent.descriptor,
+                          perception=p, reasoning=reasoning, action=action)
+    return agent, record
+
+
+def _answer(maneuver: str, speed: float | None = 10.0, messages=()) -> str:
+    return json.dumps({"maneuver": maneuver, "target_speed": speed, "messages": list(messages)})
+
+
+def test_valid_answer_replaces_the_expert_action(rng):
+    agent, record = _merge_record(rng)
+    [request] = [m for m in record.action.messages if m.performative == Performative.REQUEST]
+    assert request.msg_id in agent.memory.sent
+    controller = LearnedController(lambda convs: [_answer("decelerate", 12.0)])
+    [action] = controller.decide([(agent, record)])
+    assert action.maneuver == Maneuver.DECELERATE and action.target_speed == 12.0 and not action.messages
+    assert request.msg_id not in agent.memory.sent  # the expert request was never sent
+    assert controller.steps[0].executed == "learner" and controller.steps[0].intervention is None
+
+
+def test_model_messages_get_real_ids_and_are_remembered(rng):
+    agent, record = _merge_record(rng)
+    msg = {"to": "main_1", "performative": "request", "topic": "merge_gap", "content": {"speed": 15.0}}
+    controller = LearnedController(lambda convs: [_answer("stop", 0.0, [msg])])
+    [action] = controller.decide([(agent, record)])
+    [sent] = action.messages
+    assert sent.sender == "ramp_0" and "pending" not in sent.msg_id and sent.msg_id in agent.memory.sent
+
+
+@pytest.mark.parametrize("answer", [
+    "not json",
+    _answer("teleport"),
+    _answer("decelerate", -3.0),
+    _answer("stop", 0.0, [{"to": "main_1", "performative": "accept", "topic": "merge_gap"}]),  # accept without request
+    _answer("stop", 0.0, [{"to": "main_1", "performative": "accept", "topic": "merge_gap",
+                           "in_reply_to": "main_1#99"}]),  # reply to a request that was never received
+    None,  # prompt too long
+])
+def test_invalid_answers_fall_back_to_the_expert(rng, answer):
+    agent, record = _merge_record(rng)
+    controller = LearnedController(lambda convs: [answer])
+    [action] = controller.decide([(agent, record)])
+    assert action == record.action and controller.steps[0].intervention == "invalid"
+
+
+def test_reply_to_a_received_request_is_valid(rng):
+    request = message("main_1", Performative.REQUEST, Topic.MERGE_GAP, receiver="ramp_0", msg_id="main_1#7")
+    agent, _ = _merge_record(rng, inbox=[request])
+    reply = {"to": "main_1", "performative": "reject", "topic": "merge_gap", "in_reply_to": "main_1#7"}
+    _, action = parse_decision(_answer("stop", 0.0, [reply]), agent)
+    assert action.messages[0].in_reply_to == "main_1#7"
+
+
+def test_shield_overrides_a_non_braking_answer_in_a_critical_situation(rng):
+    agent, record = _merge_record(rng)
+    critical = record.model_copy(deep=True)
+    critical.reasoning.risk.level = RiskLevel.CRITICAL
+    for shield, expected in ((True, "safety"), (False, None)):
+        controller = LearnedController(lambda convs: [_answer("accelerate", 20.0)], shield=shield)
+        controller.decide([(agent, critical)])
+        assert controller.steps[0].intervention == expected
+
+
+# --------------------------------------------------------------------------- evaluation
+
+
+def test_agreement_requires_maneuver_speed_and_messages():
+    expert = {"maneuver": "decelerate", "target_speed": 20.0,
+              "messages": [{"to": None, "performative": "inform", "topic": "state", "content": {"a": 1}}]}
+    same = {**expert, "target_speed": 20.6, "messages": [{**expert["messages"][0], "content": {"a": 2}}]}
+    assert compare(expert, same, 1.0) == {"maneuver": True, "agrees": True, "messages": True}
+    assert not compare(expert, {**same, "target_speed": 22.0}, 1.0)["agrees"]
+    assert not compare(expert, {**same, "messages": []}, 1.0)["messages"]
+    assert compare(expert, None, 1.0) == {"maneuver": False, "agrees": False, "messages": False}
+
+
+def test_open_loop_metrics(rng):
+    _, record = _merge_record(rng)
+    reference = json.dumps(decision_payload(record))
+    sample = {"messages": [{}, {}, {"content": reference}], "meta": {"scenario": "lane_merge"}}
+    m = open_loop_metrics([sample, sample, sample], [reference, "garbage", None])
+    assert m["overall"]["parse_rate"] == pytest.approx(1 / 3, abs=1e-3)
+    assert m["overall"]["maneuver_accuracy"] == pytest.approx(1 / 3, abs=1e-3)
+    assert m["confusion"]["stop"] == {"stop": 1, "invalid": 2}
+
+
+def test_curriculum_favours_edge_cases_with_more_failures():
+    rates = {"lane_merge": {"comm_loss": 0.9}}
+    specs = curriculum(["lane_merge"], 200, 5000, 0.2, rates, random.Random(0))
+    forced = [s.forced[0] for s in specs if s.forced]
+    assert len({s.seed for s in specs}) == 200
+    assert forced.count("comm_loss") > len(forced) / 2
+    assert 0.1 < sum(s.kind == "nominal" for s in specs) / 200 < 0.3
+
+
+def test_training_config_loads_and_benchmark_is_disjoint_from_rollouts():
+    cfg = load_training_config(CONFIG_DIR / "training.yaml")
+    bench = {(s.scenario, s.seed) for s in cfg.benchmark.specs()}
+    ro = cfg.loop.rollout
+    for r in range(1, cfg.loop.rounds + 1):
+        specs = curriculum(list(cfg.benchmark.scenarios), ro.episodes_per_scenario, ro.seed_start + 100 * r,
+                           ro.nominal_share, {}, random.Random(r))
+        assert not bench & {(s.scenario, s.seed) for s in specs}
+
+
+# --------------------------------------------------------------------------- belief state
+
+
+def test_belief_records_requests_replies_and_policy_state(rng):
+    agent, record = _merge_record(rng)
+    [request] = [m for m in record.action.messages if m.performative == Performative.REQUEST]
+    reply = message("main_1", Performative.REJECT, Topic.MERGE_GAP, {"reason": "x"}, receiver="ramp_0",
+                    in_reply_to=request.msg_id, t=10.4, msg_id="main_1#3")
+    p = perception(ego_state(speed=14.0, edge="accel"), [], [reply], now=10.5, num_lanes=3, speed_limit=27.8,
+                   distance_to_lane_end=25.0, extras={"segment": "accel", "on_acceleration_lane": True})
+    agent.step(p)
+    b = agent.belief
+    assert [m.msg_id for m in b.my_requests] == [request.msg_id] and b.replies[0].msg_id == "main_1#3"
+    assert request.msg_id in {m.msg_id for m in b.sent}  # sent at the previous decision
+    assert b.facts["desired_speed"] == 27.8 and b.facts["last_maneuver"] == "stop"
+    record = record.model_copy(update={"belief": b, "time": 10.5})
+    prompt = render_prompt(record)
+    assert "Memory:" in prompt and f"my request [{request.msg_id}] to main_1" in prompt and "reject 0.1 s ago" in prompt
+
+
+def test_retracted_messages_leave_the_belief(rng):
+    agent, record = _merge_record(rng)
+    agent.retract(record.action)
+    assert not agent.memory.sent and not agent._sent_log
+
+
+def test_records_without_belief_render_as_before(rng):
+    _, record = _merge_record(rng)
+    assert "Memory:" not in render_prompt(record.model_copy(update={"belief": None}))

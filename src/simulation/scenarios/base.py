@@ -41,7 +41,7 @@ class SimulationSettings(_Config):
     step_length: float = Field(0.1, gt=0)
     duration: float = Field(120.0, gt=0)
     decision_interval: float = Field(0.5, gt=0)
-    outcome_horizon: float = Field(1.0, gt=0)
+    outcome_horizon: float = Field(0.5, gt=0)
     time_to_teleport: float = 60.0
 
 
@@ -109,7 +109,9 @@ class Scenario(ABC):
     Params: ClassVar[type[BaseModel]]
     AGENT_PREFIX: ClassVar[str] = "ag_"
 
-    def __init__(self, config: ScenarioConfig, seed: int, force_edge_cases: tuple[str, ...] = ()) -> None:
+    def __init__(self, config: ScenarioConfig, seed: int, force_edge_cases: tuple[str, ...] = (),
+                 random_edge_cases: bool = True) -> None:
+        """``random_edge_cases=False`` activates only the forced edge cases (nominal or isolated episodes)."""
         unknown = set(force_edge_cases) - set(config.edge_cases)
         if unknown:
             raise ValueError(f"unknown edge cases for {config.name}: {sorted(unknown)}")
@@ -117,9 +119,9 @@ class Scenario(ABC):
         self.seed = seed
         self.rng = random.Random(seed)
         self.params = self.Params.model_validate(config.params)
-        self.edge_cases = {
-            name: name in force_edge_cases or self.rng.random() < p for name, p in sorted(config.edge_cases.items())
-        }
+        # The draws happen in both modes so that the rest of the variant does not depend on the mode.
+        drawn = {name: self.rng.random() < p for name, p in sorted(config.edge_cases.items())}
+        self.edge_cases = {name: name in force_edge_cases or (random_edge_cases and on) for name, on in drawn.items()}
         self.perception = config.perception.model_copy()
         self.communication = config.communication.model_copy()
         self.variant: dict[str, Any] = {}

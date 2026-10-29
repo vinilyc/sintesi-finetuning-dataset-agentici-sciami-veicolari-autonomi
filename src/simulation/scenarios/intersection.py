@@ -41,7 +41,7 @@ class IntersectionParams(BaseModel):
 
 
 VTYPES = [
-    dict(id="agent", accel=2.6, decel=4.5, sigma=0.3, length=5.0, minGap=2.0, maxSpeed=20.0,
+    dict(id="agent", accel=2.6, decel=4.5, sigma=0.0, length=5.0, minGap=2.0, maxSpeed=20.0,
          speedDev=0.1, color="0,200,0"),
     dict(id="legacy", accel=2.6, decel=4.5, sigma=0.5, length=5.0, minGap=2.5, maxSpeed=20.0,
          speedDev=0.1, color="180,180,180"),

@@ -15,6 +15,7 @@ import math
 from src.agents.base import VehicleAgent
 from src.agents.policies.common import (
     MAX_DECEL,
+    base_facts,
     car_following_options,
     cruise_speed,
     describe_ego,
@@ -63,6 +64,16 @@ class ConvoyAgent(VehicleAgent):
         self.acc_headway = acc_headway
         self.max_size = max_size
         self.memory.facts["members"] = list(members or [])
+
+    def belief_facts(self, p: Perception) -> dict:
+        return {
+            **super().belief_facts(p),
+            **base_facts(self, p),
+            "platoon_id": self.platoon_id,
+            "leader": self.leader_id,
+            "members": list(self.members),
+            "cut_in_notified": sorted(self.memory.facts.get("cut_in_notified", ())),
+        }
 
     @property
     def members(self) -> list[str]:

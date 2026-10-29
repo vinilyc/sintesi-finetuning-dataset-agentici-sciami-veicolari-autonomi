@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from src.agents.base import VehicleAgent
 from src.agents.policies.common import (
+    base_facts,
     car_following_options,
     cruise_speed,
     describe_ego,
@@ -38,6 +39,17 @@ YIELD_DURATION = 8.0  # [s] a mainline vehicle keeps its promise to a merger
 
 
 class MergeAgent(VehicleAgent):
+    def belief_facts(self, p: Perception) -> dict:
+        facts = self.memory.facts
+        yielding = facts.get("yielding_to")
+        return {
+            **super().belief_facts(p),
+            **base_facts(self, p),
+            "intent_sent": bool(facts.get("intent_sent", False)),
+            "yielding_to": None if yielding is None else {"vehicle": yielding[0],
+                                                          "remaining_s": round(yielding[1] - self.now, 1)},
+        }
+
     def reason(self, p: Perception) -> Reasoning:
         rb = ReasoningBuilder()
         segment = p.road.extras.get("segment", "road")

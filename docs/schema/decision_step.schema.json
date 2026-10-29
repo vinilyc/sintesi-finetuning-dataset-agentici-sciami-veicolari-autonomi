@@ -112,6 +112,52 @@
       "title": "AgentProfile",
       "type": "object"
     },
+    "BeliefState": {
+      "additionalProperties": false,
+      "description": "What the agent knows at decision time beyond the current perception (its memory).\n\nThe expert policies decide also on this state (commitments, waiting time, requests\nalready sent, messages received earlier): a learned policy can imitate them only if\nit sees it too, so it is recorded with every decision and rendered in the prompt.",
+      "properties": {
+        "facts": {
+          "additionalProperties": true,
+          "description": "policy state, JSON-safe (e.g. waiting_s)",
+          "title": "Facts",
+          "type": "object"
+        },
+        "sent": {
+          "description": "my messages of the last second",
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "Sent",
+          "type": "array"
+        },
+        "remembered": {
+          "description": "latest message per sender and topic still fresh, not in the current inbox",
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "Remembered",
+          "type": "array"
+        },
+        "my_requests": {
+          "description": "my unicast requests still in memory",
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "My Requests",
+          "type": "array"
+        },
+        "replies": {
+          "description": "replies received to those requests",
+          "items": {
+            "$ref": "#/$defs/V2VMessage"
+          },
+          "title": "Replies",
+          "type": "array"
+        }
+      },
+      "title": "BeliefState",
+      "type": "object"
+    },
     "DrivingStyle": {
       "enum": [
         "cautious",
@@ -186,7 +232,7 @@
             }
           ],
           "default": null,
-          "description": "Bumper-to-bumper gap along the lane [m]",
+          "description": "Bumper-to-bumper gap along the lane [m]; negative on an adjacent lane when the vehicles overlap (alongside)",
           "title": "Gap"
         },
         "closing_speed": {
@@ -762,7 +808,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "default": "1.0.0",
+      "default": "1.1.0",
       "title": "Schema Version",
       "type": "string"
     },
@@ -796,6 +842,17 @@
     "action": {
       "$ref": "#/$defs/Action"
     },
+    "belief": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BeliefState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "outcome": {
       "anyOf": [
         {
@@ -820,5 +877,5 @@
   ],
   "title": "DecisionStep",
   "type": "object",
-  "$id": "decision_step-v1.0.0"
+  "$id": "decision_step-v1.1.0"
 }

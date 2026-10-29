@@ -6,12 +6,26 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import traci
 import traci.constants as tc
 
 from src.agents.schema import Action, Maneuver
 from src.utils.config import setup_sumo
+
+
+class CoSimulation(Protocol):
+    """A second TraCI client stepping SUMO in lockstep (e.g. the CARLA bridge, ``src/simulation/cosim.py``)."""
+
+    sumo_port: int
+
+    def attach(self, sumocfg: Path) -> None:
+        """Start the second client; called before SUMO starts (SUMO answers no one until all have connected)."""
+
+    def detach(self) -> None:
+        """Make the second client leave SUMO; called after our client has left."""
+
 
 _SUBSCRIPTION = (
     tc.VAR_POSITION,
@@ -29,6 +43,13 @@ SPEED_MODE_DEFAULT = 31
 SPEED_MODE_IGNORE_JUNCTION_PRIORITY = 23
 # laneChangeMode: no autonomous changes, TraCI requests executed respecting others' safety gaps
 LANE_CHANGE_MODE_TRACI_ONLY = 512
+# SUMO caps every speed (TraCI setSpeed included) at lane limit x speedFactor; agents choose
+# their own speed, so their factor only has to leave room for targets slightly above the limit.
+AGENT_SPEED_FACTOR = 1.1
+# Maneuvers whose target speed is commanded at once (safety-relevant or already rate-limited);
+# the others reach their target with at most the agent's comfortable deceleration.
+IMMEDIATE_MANEUVERS = frozenset({Maneuver.EMERGENCY_BRAKE, Maneuver.STOP, Maneuver.YIELD, Maneuver.PROCEED,
+                                 Maneuver.FOLLOW})
 
 
 def sumo_binary(name: str = "sumo") -> str:
@@ -72,8 +93,10 @@ class SumoEnv:
         time_to_teleport: float = 60.0,
         gui: bool = False,
         label: str = "default",
+        cosim: CoSimulation | None = None,
     ) -> None:
         self.sumocfg = Path(sumocfg)
+        self.cosim = cosim
         self.step_length = step_length
         self.seed = seed
         self.time_to_teleport = time_to_teleport
@@ -107,13 +130,24 @@ class SumoEnv:
         ]
         if self.gui:
             cmd += ["--start", "--quit-on-end"]
-        traci.start(cmd, label=self.label)
+        if self.cosim is None:
+            traci.start(cmd, label=self.label)
+            self.conn = traci.getConnection(self.label)
+            return
+        # Co-simulation: a second TraCI client (the CARLA bridge) steps SUMO together with us. SUMO
+        # answers no client before all have connected, so the bridge is launched first.
+        self.cosim.attach(self.sumocfg)
+        traci.start(cmd + ["--num-clients", "2"], port=self.cosim.sumo_port, label=self.label)
         self.conn = traci.getConnection(self.label)
+        self.conn.setOrder(1)
 
     def close(self) -> None:
         if self.conn is not None:
-            self.conn.close()
+            # With a co-simulation SUMO ends only when the second client leaves too: don't wait for it here.
+            self.conn.close(wait=self.cosim is None)
             self.conn = None
+        if self.cosim is not None:
+            self.cosim.detach()
 
     def __enter__(self) -> SumoEnv:
         self.start()
@@ -213,10 +247,12 @@ class SumoEnv:
 
     def configure_vehicle(self, vid: str, speed_mode: int, lane_change_mode: int | None = None) -> None:
         self.conn.vehicle.setSpeedMode(vid, speed_mode)
+        self.conn.vehicle.setSpeedFactor(vid, AGENT_SPEED_FACTOR)
         if lane_change_mode is not None:
             self.conn.vehicle.setLaneChangeMode(vid, lane_change_mode)
 
-    def apply(self, vid: str, action: Action) -> None:
+    def apply(self, vid: str, action: Action, comfort_decel: float | None = None, interval: float = 0.5) -> None:
+        """Actuate ``action``; with ``comfort_decel`` non-critical slowdowns are spread over decisions."""
         v = self.conn.vehicle
         info = self.info[vid]
         if action.maneuver == Maneuver.EMERGENCY_BRAKE:
@@ -225,7 +261,10 @@ class SumoEnv:
         elif vid in self._braking:
             v.setDecel(vid, info.decel)
             self._braking.discard(vid)
-        v.setSpeed(vid, -1 if action.target_speed is None else action.target_speed)
+        speed = -1.0 if action.target_speed is None else action.target_speed
+        if speed >= 0 and comfort_decel is not None and action.maneuver not in IMMEDIATE_MANEUVERS:
+            speed = max(speed, self.states[vid].speed - comfort_decel * interval)
+        v.setSpeed(vid, speed)
         if action.lane_change:
             state = self.states[vid]
             if state.road.startswith(":"):

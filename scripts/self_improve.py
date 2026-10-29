@@ -1,0 +1,45 @@
+"""Closed-loop self-improvement of the decision model (rounds 1..loop.rounds of configs/training.yaml).
+
+Needs the round 0 adapter (scripts/train_sft.py). Resumable: completed rounds are kept.
+
+Examples:
+    python scripts/self_improve.py
+    python scripts/self_improve.py --rounds 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.training import loop  # noqa: E402
+from src.training.config import load_training_config  # noqa: E402
+from src.training.report import write_report  # noqa: E402
+from src.utils.config import PROJECT_ROOT  # noqa: E402
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "training.yaml")
+    parser.add_argument("--rounds", type=int, help="override loop.rounds")
+    args = parser.parse_args()
+
+    cfg = load_training_config(args.config)
+    if args.rounds is not None:
+        cfg.loop.rounds = args.rounds
+    state = loop.run(cfg, args.config, progress=lambda msg: print(msg, flush=True))
+    for r in state["rounds"]:
+        b = r["benchmark"]
+        print(f"round {r['round']}: score {b['score']}, agreement {b['agreement']}, "
+              f"agent collisions {b['agent_collisions']}, {'promoted' if r['promoted'] else 'rejected'}")
+    print(f"incumbent: round {state['incumbent']}")
+    report = PROJECT_ROOT / "reports" / "training"
+    write_report(PROJECT_ROOT / cfg.loop.root, report)
+    print(f"report: {report / 'report.md'}")
+
+
+if __name__ == "__main__":
+    main()

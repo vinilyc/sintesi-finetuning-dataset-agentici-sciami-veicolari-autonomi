@@ -1,0 +1,184 @@
+# Fase 3 — Fine-tuning e auto-miglioramento in closed loop
+
+> Obiettivo O5 della proposta (fine-tuning di un modello piccolo sul dataset sintetico), esteso con un ciclo di
+> auto-miglioramento in simulazione; obiettivo O6 (agente dimostrativo). Codice: `src/training/`, script:
+> `scripts/{train_sft,self_improve,run_learned}.py`, parametri: `configs/training.yaml`, stage DVC `train` e
+> `self_improve`.
+
+## 1. Architettura
+
+```mermaid
+flowchart LR
+    DS[(data/processed<br/>instruct/train)] --> R0[round 0<br/>SFT LoRA]
+    R0 --> INC{{modello in uso}}
+    INC --> RO[rollout in SUMO<br/>il modello guida gli agenti]
+    RO --> VER[verifica<br/>etichetta dell'esperto sugli stati visitati<br/>+ esito simulato]
+    VER --> SEL[selezione<br/>errori, stati prima di collisioni,<br/>quota di stati corretti]
+    SEL --> AGG[(aggregazione<br/>tutti i round + replay del dataset)]
+    AGG --> FT[fine-tuning<br/>dal modello in uso]
+    FT --> GATE{gate sul benchmark<br/>score ↑, collisioni ≤}
+    GATE -- promosso --> INC
+    GATE -- respinto --> INC
+```
+
+| Componente | File | Ruolo |
+| --- | --- | --- |
+| Configurazione | `src/training/config.py`, `configs/training.yaml` | modello base, LoRA, training, inferenza, benchmark, ciclo |
+| Dati | `src/training/data.py` | esempi chat → formato prompt/completion di TRL |
+| Fine-tuning | `src/training/sft.py` | LoRA con TRL; loss solo sulla risposta; esempi più lunghi del contesto scartati (non troncati) |
+| Inferenza | `src/training/inference.py` | decoding greedy a batch con cache statica e CUDA graph |
+| Controller | `src/training/controller.py` | il modello al posto delle policy nel runner, con fallback e shield |
+| Rollout | `src/training/rollout.py` | episodi guidati dal modello o dagli esperti; curriculum degli edge case |
+| Valutazione | `src/training/evaluation.py` | metriche closed loop e open loop |
+| Ciclo | `src/training/loop.py` | round, selezione, gate, stato riprendibile (`rounds.json`) |
+| Report | `src/training/report.py` | `reports/training/report.md`, `metrics.json`, figure |
+
+## 2. Scelte progettuali
+
+**Modello e formato.** `Qwen2.5-0.5B-Instruct` con LoRA (r 16, tutte le proiezioni lineari) in bf16 su una RTX 3070
+da 8 GB. Il formato è `instruct` (solo il JSON della decisione, ~70 token): in closed loop ogni agente decide ogni
+0.5 s, e il formato `cot` (~300 token di ragionamento) sarebbe circa 4 volte più lento.
+
+**Inferenza in closed loop.** Con `generate` di Transformers un modello piccolo è limitato dall'overhead di Python e
+del lancio dei kernel (~60 ms per token, indipendentemente dal batch). `GraphDecoder` registra un passo di decoding
+in un CUDA graph per ogni dimensione di batch (cache KV statica, maschera di attenzione additiva aggiornata sul
+posto): ~16 ms per token per l'intero batch di agenti dello stesso istante. In float32 il risultato coincide con il
+forward standard (test `test_static_decoder_equals_greedy_generate`).
+
+**Il modello nel simulatore.** Il runner accetta un `DecisionController`: a ogni istante le policy esperte
+ragionano comunque (le loro decisioni sono le etichette, come in DAgger), poi il controller esegue la risposta del
+modello. Senza controller le tracce sono identiche byte per byte a quelle della Fase 2 (verificato rigenerando il
+dataset: stesso hash DVC). Le richieste V2V dell'esperto non eseguite vengono ritirate dalla sua memoria, così le
+risposte degli altri veicoli si riferiscono ai messaggi realmente inviati.
+
+**Interventi.** Se la risposta non è valida (JSON malformato, manovra inesistente, risposta a una richiesta mai
+ricevuta) viene eseguita l'azione dell'esperto (`invalid`); con lo shield attivo, una risposta che non frena in una
+situazione critica (frenata d'emergenza o rischio critico per l'esperto) è sostituita (`safety`). Gli interventi
+sono contati: uno score alto non può nascondere un modello che si regge sullo shield.
+
+## 3. La memoria mancante nei prompt
+
+Il primo round 0, addestrato sul dataset 1.0.0, aveva 100% di risposte valide ma solo il 75% di accuratezza sulla
+manovra in open loop e il 54% di accordo con l'esperto in closed loop. Nella demo su sumo-gui (fusione, traffico
+denso) dopo 40 s i veicoli in autostrada ripetevano `open_gap` e l'81% dei veicoli finiva fermo, contro il 3% con le
+policy esperte sullo stesso episodio.
+
+L'analisi degli errori ha mostrato che le decisioni dell'esperto dipendono da stato interno non presente nel
+prompt: il tempo di attesa e l'impegno ad attraversare all'incrocio (regola anti-stallo), la promessa di cedere il
+passo a un veicolo in rampa con la sua scadenza, il proprio claim precedente usato per il confronto di precedenza,
+la velocità desiderata derivata dallo stile di guida. Lo stesso prompt corrispondeva quindi a decisioni diverse: un
+limite informativo che nessun addestramento, nemmeno il ciclo DAgger, può superare.
+
+La correzione è nel modello dei dati (schema 1.1.0, `BeliefState`): ogni record contiene la memoria dell'agente
+presa prima del ragionamento, resa nel prompt come sezione `Memory:`. Il dataset è stato rigenerato (stessi
+episodi e conteggi, 38/38 controlli superati) e il round 0 riaddestrato.
+
+## 4. Metriche
+
+| Metrica | Definizione |
+| --- | --- |
+| `valid_rate` | risposte del modello interpretabili e coerenti col protocollo |
+| `maneuver_agreement` | stessa manovra dell'esperto sullo stato visitato dal modello |
+| `agreement` | stessa manovra e velocità target entro 1 m/s |
+| `message_agreement` | stessi messaggi V2V (performative, topic, destinatario) |
+| `intervention_*_rate` | azioni dell'esperto eseguite al posto del modello (`invalid`, `safety`) |
+| **`score`** | decisioni corrette **ed** eseguite dal modello, media degli scenari con peso uguale |
+| `agent_collisions` | collisioni che coinvolgono un agente (vincolo del gate) |
+| KPI di scenario | tasso di fusioni riuscite, fermate forzate in rampa, ritardo all'incrocio, quasi-collisioni, errore di distanza nel plotone; confrontati con quelli delle policy esperte sugli stessi episodi |
+| open loop | accuratezza e accuratezza bilanciata della manovra, MAE della velocità target, matrice di confusione su un campione fisso del test split |
+
+Il benchmark usa episodi fissi (seed 9100+, 9200+, 9300+), mai usati per l'addestramento: i rollout dei round
+usano seed 5000+ (test `test_training_config_loads_and_benchmark_is_disjoint_from_rollouts`).
+
+## 5. Il ciclo di auto-miglioramento
+
+1. **Rollout**: il modello in uso guida gli agenti in episodi nuovi; gli edge case sono estratti con probabilità
+   proporzionale al tasso di errore del modello in quell'edge case (curriculum), più una soglia minima.
+2. **Verifica e selezione**: per ogni stato visitato si hanno l'etichetta dell'esperto e l'esito simulato. Si
+   tengono gli stati in cui il modello ha sbagliato o ha richiesto un intervento, gli stati nei 3 s prima di una
+   collisione (ripetuti 3 volte) e il 10% degli stati corretti.
+3. **Aggregazione e fine-tuning**: dal modello in uso, sugli stati selezionati di tutti i round più 4000 esempi
+   del dataset originale (contro l'oblio catastrofico).
+4. **Gate**: il candidato sostituisce il modello in uso solo se lo score del benchmark migliora e le collisioni tra
+   agenti non aumentano.
+
+Il ciclo è riprendibile (`runs/self_improve/rounds.json`) ed è lo stage DVC `self_improve` (output persistente).
+
+## 6. Risultati
+
+### Round 0
+
+16 000 esempi `instruct` del train split, 1 epoca (1000 passi, batch effettivo 16), ~87 minuti sulla RTX 3070.
+
+**Open loop** (600 esempi fissi del test split, `seed 0`):
+
+| | dataset 1.0.0 (senza memoria) | dataset 1.1.0 (con memoria) |
+| --- | --- | --- |
+| loss finale di training | 0.116 | 0.090 |
+| risposte valide | 1.000 | 1.000 |
+| accuratezza della manovra | 0.753 | **0.822** |
+| accuratezza bilanciata | 0.674 | **0.756** |
+| accordo (manovra + velocità entro 1 m/s) | 0.700 | **0.775** |
+| MAE velocità target (m/s) | 0.256 | **0.193** |
+| accordo per scenario: plotone / fusione / incrocio | 0.946 / 0.714 / 0.707 | 0.892 / 0.803 / 0.717 |
+
+Con la memoria i prompt degli incroci congestionati arrivano a ~3500 token (casella V2V e memoria di decine di
+veicoli): la cache del decoder è di 4096 token (`inference.cache_len`); con 3072 il 6.7% degli esempi del test
+split non entrava e veniva contato come risposta non valida.
+
+**Closed loop**, demo della fusione (`lane_merge`, seed 9001, traffico denso e perdita di comunicazioni, 90 s,
+stesso episodio per i tre controllori):
+
+| | modello v1.0 | modello v1.1 | policy esperte |
+| --- | --- | --- | --- |
+| veicoli fermi (< 1 m/s) a 80–90 s | 81% | 28% | 3% |
+| velocità media degli agenti (m/s) | 11.9 | 23.3 | 20.4 |
+| veicoli arrivati a destinazione | 16 | 40 | 34 |
+| fusioni completate (14 veicoli in rampa) | 4 | 12 | 11 |
+| fermate forzate sulla corsia di accelerazione | 8 | 2 | 4 |
+| collisioni tra agenti / teleport | 0 / 0 | 0 / 0 | 0 / 0 |
+| decisioni eseguite dal modello | 1.000 | 0.998 | — |
+| accordo con l'esperto | 0.34 | 0.62 | — |
+
+Con la memoria l'ingorgo scompare. Restano due differenze dall'esperto, che sono il lavoro del ciclo: il modello
+annuncia raramente l'intenzione di immettersi (4 messaggi V2V contro 96) e, a fine episodio, il rallentamento
+torna a crescere.
+
+### Ciclo di auto-miglioramento
+
+*In corso: `reports/training/report.md` riporta lo score del benchmark e i KPI di ogni round.*
+
+## 7. Demo: SUMO-GUI e CARLA
+
+`scripts/run_learned.py` fa guidare gli agenti al modello in uso (`--expert`: alle policy esperte) e stampa le
+metriche dell'episodio; `--gui` lo mostra in sumo-gui, `--carla` in 3D in CARLA.
+
+La co-simulazione (`src/simulation/cosim.py`, `src/simulation/carla_bridge.py`) lascia a SUMO tutta la
+simulazione e usa CARLA solo come visualizzatore:
+
+1. la rete SUMO dell'episodio è esportata in OpenDRIVE con `netconvert` e CARLA genera un mondo con le stesse
+   strade (modalità OpenDRIVE standalone): gli scenari non dipendono dalle mappe di CARLA;
+2. il bridge ufficiale di CARLA (`Co-Simulation/Sumo`) si collega a SUMO come secondo client TraCI
+   (`--num-clients 2`, ordine 2) e crea/muove un attore CARLA per ogni veicolo SUMO, in modalità sincrona;
+3. la telecamera segue un veicolo (il primo in rampa nella fusione, il leader nel plotone) o inquadra l'incrocio.
+
+Il lato CARLA gira in un processo separato con un proprio interprete (`.venv-carla`, `carla.python` in
+`configs/paths.yaml`): il client `carla` deve avere la versione del server (0.9.15), pubblicata solo fino a
+Python 3.10, mentre il progetto usa Python 3.12 (il client 0.9.16 fallisce deserializzando il mondo). A fine
+episodio il processo principale lascia SUMO e crea un file di stop: il bridge esce, rimette CARLA in modalità
+asincrona e rimuove i suoi attori.
+
+L'episodio co-simulato produce le stesse decisioni e metriche di quello senza CARLA (verificato sulla demo della
+fusione: 3104 decisioni, stessi KPI).
+
+## 8. Limiti
+
+- Il modello impara a imitare le policy esperte: il ciclo DAgger corregge l'errore composto in closed loop, ma
+  non può superarle. Il livello successivo (ricompensa contro-fattuale con `saveState`/`loadState` di SUMO) è
+  un'estensione.
+- Con il controller l'esperto continua a ragionare sugli stati prodotti dal modello, ma il suo stato interno
+  (ad esempio le richieste a cui crede di aver risposto) segue le proprie decisioni, non quelle eseguite: è
+  un'etichettatura approssimata quando le due divergono a lungo.
+- L'inferenza è il collo di bottiglia: un episodio di 90 s con decine di agenti richiede alcuni minuti.
+- In CARLA i tipi di veicolo SUMO (`agent`, `legacy`) non hanno un blueprint corrispondente: il bridge sceglie un
+  modello 3D a caso; i colori di SUMO sono invece sincronizzati.

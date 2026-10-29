@@ -20,11 +20,20 @@ from src.agents.schema import (
 STYLE_SPEED_FACTOR = {DrivingStyle.CAUTIOUS: 0.92, DrivingStyle.NORMAL: 1.0, DrivingStyle.ASSERTIVE: 1.05}
 MAX_DECEL = 4.5  # [m/s^2] physical braking capability assumed by the policies
 EMERGENCY_TTC = 1.5  # [s]
+GAP_CLOSING_TIME = 4.0  # [s] time over which a surplus gap behind a slower leader is closed
+SPEED_BAND = 1.0  # [m/s] deviation from the target speed tolerated before accelerating/decelerating
 
 
 def nearest(perception: Perception, relation: Relation) -> NeighborObservation | None:
     found = [n for n in perception.neighbors if n.relation == relation]
     return min(found, key=lambda n: n.gap if n.gap is not None else n.distance, default=None)
+
+
+def base_facts(agent, p: Perception) -> dict:
+    """Belief facts shared by the policies: desired speed and requests addressed to me already answered."""
+    answered = agent.memory.facts.get("answered", ())
+    return {"desired_speed": round(cruise_speed(p, agent.profile), 2),
+            "answered_requests": sorted(i for i in answered if i in agent.memory.requests)}
 
 
 def gap_of(n: NeighborObservation) -> float:
@@ -57,6 +66,8 @@ def describe_ego(p: Perception, where: str) -> str:
 def describe_neighbor(n: NeighborObservation | None, label: str) -> str:
     if n is None:
         return f"no {label}"
+    if n.gap is not None and n.gap < 0:
+        return f"{label} {n.id} alongside me moving {n.speed:.1f} m/s"
     return f"{label} {n.id} at {gap_of(n):.1f} m moving {n.speed:.1f} m/s"
 
 
@@ -90,8 +101,19 @@ def car_following_options(
             rb.option(Maneuver.MAINTAIN_SPEED, min(v, cruise), base + 2,
                       note=f"Gap to {lead.id} is short but it is faster than me: keep my speed and let it grow.")
         return
-    if v < cruise - 1.0:
-        rb.option(Maneuver.ACCELERATE, cruise, base + 1, note="Free road ahead: reach the desired speed.")
-    elif v > cruise + 1.0:
-        rb.option(Maneuver.DECELERATE, cruise, base + 1, note="Above the desired speed: slow down.")
-    rb.option(Maneuver.MAINTAIN_SPEED, cruise, base, note="Keep the current speed in lane.")
+    # Behind a slower leader the surplus gap is closed gradually: the leader caps the target speed.
+    target = cruise if lead is None else min(cruise, lead.speed + (gap_of(lead) - safe_gap(v, lead.speed, profile))
+                                             / GAP_CLOSING_TIME)
+    if target < cruise:
+        up = f"{lead.id} is {gap_of(lead):.1f} m ahead at {lead.speed:.1f} m/s: close up towards my safe gap."
+        down = f"Closing on {lead.id} ({gap_of(lead):.1f} m ahead at {lead.speed:.1f} m/s): adapt my speed."
+        keep = f"Follow {lead.id} at a steady speed."
+    else:
+        up = "Free road ahead: reach the desired speed."
+        down = "Above the desired speed: slow down."
+        keep = "Keep the current speed in lane."
+    if v < target - SPEED_BAND:
+        rb.option(Maneuver.ACCELERATE, target, base + 1, note=up)
+    elif v > target + SPEED_BAND:
+        rb.option(Maneuver.DECELERATE, target, base + 1, note=down)
+    rb.option(Maneuver.MAINTAIN_SPEED, target, base, note=keep)

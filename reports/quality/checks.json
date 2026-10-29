@@ -1,0 +1,230 @@
+[
+  {
+    "metric": "raw.overall.completeness.schema_valid_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.completeness.metadata_consistency_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.completeness.outcome_coverage",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.completeness.reasoning_core_steps_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.adaptive_convoy.completeness.maneuver_coverage",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.lane_merge.completeness.maneuver_coverage",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.unsignalized_intersection.completeness.maneuver_coverage",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.adaptive_convoy.completeness.edge_case_coverage_min",
+    "value": 22,
+    "min": 8,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.lane_merge.completeness.edge_case_coverage_min",
+    "value": 15,
+    "min": 8,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.unsignalized_intersection.completeness.edge_case_coverage_min",
+    "value": 14,
+    "min": 8,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.best_option_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.longitudinal_semantics_rate",
+    "value": 1.0,
+    "min": 0.999,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.risk_ttc_consistency_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.decide_text_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.sender_consistency_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.protocol_reply_validity_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.adaptive_convoy.consistency.longitudinal_outcome_agreement_rate",
+    "value": 0.995722,
+    "min": 0.97,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.lane_merge.consistency.longitudinal_outcome_agreement_rate",
+    "value": 0.995654,
+    "min": 0.97,
+    "passed": true
+  },
+  {
+    "metric": "raw.per_scenario.unsignalized_intersection.consistency.longitudinal_outcome_agreement_rate",
+    "value": 0.997893,
+    "min": 0.97,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.lane_change_outcome_agreement_rate",
+    "value": 0.917176,
+    "min": 0.7,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.collision_free_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.consistency.episodes_with_agent_collisions",
+    "value": 0,
+    "max": 0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.realism.speed_within_limit_rate",
+    "value": 0.997866,
+    "min": 0.99,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.realism.accel_plausible_rate",
+    "value": 1.0,
+    "min": 0.999,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.realism.implied_accel_plausible_rate",
+    "value": 0.999996,
+    "min": 0.999,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.realism.negative_lane_gaps",
+    "value": 0,
+    "max": 0,
+    "passed": true
+  },
+  {
+    "metric": "raw.overall.realism.unsafe_headway_rate",
+    "value": 0.000398,
+    "max": 0.02,
+    "passed": true
+  },
+  {
+    "metric": "processed.splits.train.maneuver_entropy",
+    "value": 0.8645,
+    "min": 0.6,
+    "passed": true
+  },
+  {
+    "metric": "processed.splits.train.scenario_maneuver_entropy.adaptive_convoy",
+    "value": 0.6245,
+    "min": 0.5,
+    "passed": true
+  },
+  {
+    "metric": "processed.splits.train.scenario_maneuver_entropy.lane_merge",
+    "value": 0.9098,
+    "min": 0.5,
+    "passed": true
+  },
+  {
+    "metric": "processed.splits.train.scenario_maneuver_entropy.unsignalized_intersection",
+    "value": 0.9246,
+    "min": 0.5,
+    "passed": true
+  },
+  {
+    "metric": "processed.leakage_episodes",
+    "value": 0,
+    "max": 0,
+    "passed": true
+  },
+  {
+    "metric": "processed.train_test_prompt_overlap",
+    "value": 0.0,
+    "max": 0.0,
+    "passed": true
+  },
+  {
+    "metric": "processed.answer_parse_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "processed_by_format.instruct.answer_parse_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "processed_by_format.cot.answer_parse_rate",
+    "value": 1.0,
+    "min": 1.0,
+    "passed": true
+  },
+  {
+    "metric": "processed.splits.train.duplicate_prompt_rate",
+    "value": 0.0,
+    "max": 0.001,
+    "passed": true
+  },
+  {
+    "metric": "processed.sample_tokens_estimate.p95",
+    "value": 1694.75,
+    "max": 2048,
+    "passed": true
+  }
+]

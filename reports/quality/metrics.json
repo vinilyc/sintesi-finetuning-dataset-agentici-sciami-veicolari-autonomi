@@ -1,0 +1,771 @@
+{
+  "raw": {
+    "overall": {
+      "completeness": {
+        "n_episodes": 300,
+        "n_records": 572751,
+        "schema_valid_rate": 1.0,
+        "metadata_consistency_rate": 1.0,
+        "outcome_coverage": 1.0,
+        "reasoning_core_steps_rate": 1.0,
+        "edge_case_episodes": {
+          "<none>": 72,
+          "comm_degradation": 27,
+          "comm_loss": 36,
+          "cut_in": 22,
+          "dense_traffic": 21,
+          "emergency_vehicle": 16,
+          "heavy_traffic": 20,
+          "join_request": 29,
+          "leader_hard_brake": 24,
+          "legacy_vehicles": 14,
+          "non_cooperative": 18,
+          "occlusion": 16,
+          "short_accel_lane": 15,
+          "simultaneous_arrival": 18,
+          "slow_vehicle": 17,
+          "speed_limit_drop": 23
+        },
+        "maneuvers_present": [
+          "accelerate",
+          "change_lane_left",
+          "change_lane_right",
+          "decelerate",
+          "emergency_brake",
+          "follow",
+          "maintain_speed",
+          "open_gap",
+          "proceed",
+          "stop",
+          "yield"
+        ],
+        "communication_rate": 0.536034,
+        "messages_out_rate": 0.384871
+      },
+      "consistency": {
+        "best_option_rate": 1.0,
+        "longitudinal_semantics_rate": 1.0,
+        "risk_ttc_consistency_rate": 1.0,
+        "decide_text_rate": 1.0,
+        "outcome_agreement_rate": 0.99629,
+        "longitudinal_outcome_agreement_rate": 0.996545,
+        "lane_change_outcome_agreement_rate": 0.917176,
+        "outcome_agreement_by_maneuver": {
+          "accelerate": 0.99225,
+          "change_lane_left": 0.915571,
+          "change_lane_right": 1.0,
+          "decelerate": 0.999353,
+          "emergency_brake": 1.0,
+          "maintain_speed": 0.996073,
+          "open_gap": 1.0,
+          "stop": 0.9997,
+          "yield": 0.999916
+        },
+        "sender_consistency_rate": 1.0,
+        "protocol_reply_validity_rate": 1.0,
+        "n_replies": 960,
+        "collision_free_rate": 1.0,
+        "episodes_with_agent_collisions": 0,
+        "teleports": 2
+      },
+      "balance": {
+        "maneuver_distribution": {
+          "accelerate": 54912,
+          "change_lane_left": 1445,
+          "change_lane_right": 28,
+          "decelerate": 49461,
+          "emergency_brake": 132,
+          "follow": 90011,
+          "maintain_speed": 286316,
+          "open_gap": 8770,
+          "proceed": 19691,
+          "stop": 50055,
+          "yield": 11930
+        },
+        "maneuver_entropy": 0.6526,
+        "maneuver_imbalance_ratio": 10225.57,
+        "risk_distribution": {
+          "none": 446247,
+          "low": 19590,
+          "medium": 74781,
+          "high": 25990,
+          "critical": 6143
+        },
+        "role_distribution": {
+          "crossing": 202453,
+          "free_agent": 548,
+          "mainline": 227188,
+          "merging": 28034,
+          "platoon_follower": 90577,
+          "platoon_leader": 23951
+        },
+        "style_distribution": {
+          "assertive": 111097,
+          "cautious": 120887,
+          "normal": 340767
+        },
+        "episode_kind_distribution": {
+          "isolated": 128,
+          "nominal": 45,
+          "random": 127
+        }
+      },
+      "realism": {
+        "speed_within_limit_rate": 0.997866,
+        "accel_plausible_rate": 1.0,
+        "implied_accel_plausible_rate": 0.999996,
+        "negative_lane_gaps": 0,
+        "speed_over_limit_percentiles": {
+          "p5": 0.0,
+          "p50": 0.92,
+          "p95": 1.05
+        },
+        "time_headway_percentiles_s": {
+          "p5": 0.665,
+          "p50": 1.296,
+          "p95": 3.513
+        },
+        "unsafe_headway_rate": 0.000398,
+        "min_ttc_percentiles_s": {
+          "p5": 1.96,
+          "p50": 21.05,
+          "p95": 99.0
+        },
+        "critical_ttc_rate": 0.010725,
+        "scenario_kpis_mean": {
+          "decel_amplification": 1.032,
+          "emergency_delay_s": 5.313,
+          "forced_stops_on_accel_lane": 1.17,
+          "gap_error_rms_m": 4.255,
+          "joined_at_s": 6.0,
+          "leader_min_accel": -4.169,
+          "mean_agent_delay_s": 8.964,
+          "mean_delay_s": 8.621,
+          "mean_merge_position_m": 45.665,
+          "merge_success_rate": 1.0,
+          "merges_completed": 11.43,
+          "merges_failed": 0.0,
+          "min_intra_platoon_gap_m": 14.299,
+          "near_misses": 2.54,
+          "platoon_size": 4.51,
+          "ramp_vehicles": 11.43,
+          "tail_min_accel": -4.5,
+          "throughput": 23.49
+        }
+      },
+      "diversity": {
+        "rationale_templates": 69,
+        "reasoning_templates": 28628,
+        "reasoning_template_ratio": 0.049983,
+        "edge_case_combinations": 61
+      }
+    },
+    "per_scenario": {
+      "adaptive_convoy": {
+        "completeness": {
+          "n_episodes": 100,
+          "n_records": 115076,
+          "schema_valid_rate": 1.0,
+          "metadata_consistency_rate": 1.0,
+          "outcome_coverage": 1.0,
+          "reasoning_core_steps_rate": 1.0,
+          "edge_case_episodes": {
+            "<none>": 22,
+            "comm_degradation": 27,
+            "cut_in": 22,
+            "join_request": 29,
+            "leader_hard_brake": 24,
+            "speed_limit_drop": 23
+          },
+          "maneuvers_present": [
+            "accelerate",
+            "change_lane_right",
+            "decelerate",
+            "follow",
+            "maintain_speed",
+            "open_gap"
+          ],
+          "communication_rate": 0.989798,
+          "messages_out_rate": 0.995794,
+          "maneuver_coverage": 1.0,
+          "missing_maneuvers": [],
+          "edge_case_coverage_min": 22
+        },
+        "consistency": {
+          "best_option_rate": 1.0,
+          "longitudinal_semantics_rate": 1.0,
+          "risk_ttc_consistency_rate": 1.0,
+          "decide_text_rate": 1.0,
+          "outcome_agreement_rate": 0.995726,
+          "longitudinal_outcome_agreement_rate": 0.995722,
+          "lane_change_outcome_agreement_rate": 1.0,
+          "outcome_agreement_by_maneuver": {
+            "accelerate": 0.959502,
+            "change_lane_right": 1.0,
+            "decelerate": 1.0,
+            "maintain_speed": 0.996507,
+            "open_gap": 1.0
+          },
+          "sender_consistency_rate": 1.0,
+          "protocol_reply_validity_rate": 1.0,
+          "n_replies": 29,
+          "collision_free_rate": 1.0,
+          "episodes_with_agent_collisions": 0,
+          "teleports": 0
+        },
+        "balance": {
+          "maneuver_distribution": {
+            "accelerate": 661,
+            "change_lane_right": 28,
+            "decelerate": 1063,
+            "follow": 90011,
+            "maintain_speed": 23200,
+            "open_gap": 113
+          },
+          "maneuver_entropy": 0.3331,
+          "maneuver_imbalance_ratio": 3214.68,
+          "risk_distribution": {
+            "none": 107412,
+            "low": 1984,
+            "medium": 5111,
+            "high": 569,
+            "critical": 0
+          },
+          "role_distribution": {
+            "free_agent": 548,
+            "platoon_follower": 90577,
+            "platoon_leader": 23951
+          },
+          "style_distribution": {
+            "normal": 115076
+          },
+          "episode_kind_distribution": {
+            "isolated": 40,
+            "nominal": 15,
+            "random": 45
+          }
+        },
+        "realism": {
+          "speed_within_limit_rate": 1.0,
+          "accel_plausible_rate": 1.0,
+          "implied_accel_plausible_rate": 1.0,
+          "negative_lane_gaps": 0,
+          "speed_over_limit_percentiles": {
+            "p5": 0.707,
+            "p50": 0.821,
+            "p95": 0.958
+          },
+          "time_headway_percentiles_s": {
+            "p5": 0.658,
+            "p50": 0.682,
+            "p95": 1.395
+          },
+          "unsafe_headway_rate": 0.000716,
+          "min_ttc_percentiles_s": {
+            "p5": 13.67,
+            "p50": 59.855,
+            "p95": 99.0
+          },
+          "critical_ttc_rate": 0.0,
+          "scenario_kpis_mean": {
+            "decel_amplification": 1.032,
+            "gap_error_rms_m": 4.255,
+            "joined_at_s": 6.0,
+            "leader_min_accel": -4.169,
+            "min_intra_platoon_gap_m": 14.299,
+            "platoon_size": 4.51,
+            "tail_min_accel": -4.5
+          }
+        },
+        "diversity": {
+          "rationale_templates": 19,
+          "reasoning_templates": 125,
+          "reasoning_template_ratio": 0.001086,
+          "edge_case_combinations": 23
+        }
+      },
+      "lane_merge": {
+        "completeness": {
+          "n_episodes": 100,
+          "n_records": 255222,
+          "schema_valid_rate": 1.0,
+          "metadata_consistency_rate": 1.0,
+          "outcome_coverage": 1.0,
+          "reasoning_core_steps_rate": 1.0,
+          "edge_case_episodes": {
+            "<none>": 25,
+            "comm_loss": 19,
+            "dense_traffic": 21,
+            "non_cooperative": 18,
+            "short_accel_lane": 15,
+            "slow_vehicle": 17
+          },
+          "maneuvers_present": [
+            "accelerate",
+            "change_lane_left",
+            "decelerate",
+            "emergency_brake",
+            "maintain_speed",
+            "open_gap",
+            "stop"
+          ],
+          "communication_rate": 0.036372,
+          "messages_out_rate": 0.01244,
+          "maneuver_coverage": 1.0,
+          "missing_maneuvers": [],
+          "edge_case_coverage_min": 15
+        },
+        "consistency": {
+          "best_option_rate": 1.0,
+          "longitudinal_semantics_rate": 1.0,
+          "risk_ttc_consistency_rate": 1.0,
+          "decide_text_rate": 1.0,
+          "outcome_agreement_rate": 0.995194,
+          "longitudinal_outcome_agreement_rate": 0.995654,
+          "lane_change_outcome_agreement_rate": 0.915571,
+          "outcome_agreement_by_maneuver": {
+            "accelerate": 0.993804,
+            "change_lane_left": 0.915571,
+            "decelerate": 0.999498,
+            "emergency_brake": 1.0,
+            "maintain_speed": 0.994901,
+            "open_gap": 1.0,
+            "stop": 1.0
+          },
+          "sender_consistency_rate": 1.0,
+          "protocol_reply_validity_rate": 1.0,
+          "n_replies": 931,
+          "collision_free_rate": 1.0,
+          "episodes_with_agent_collisions": 0,
+          "teleports": 0
+        },
+        "balance": {
+          "maneuver_distribution": {
+            "accelerate": 41020,
+            "change_lane_left": 1445,
+            "decelerate": 35866,
+            "emergency_brake": 96,
+            "maintain_speed": 163543,
+            "open_gap": 8657,
+            "stop": 4595
+          },
+          "maneuver_entropy": 0.552,
+          "maneuver_imbalance_ratio": 1703.57,
+          "risk_distribution": {
+            "none": 210568,
+            "low": 3145,
+            "medium": 34238,
+            "high": 7078,
+            "critical": 193
+          },
+          "role_distribution": {
+            "mainline": 227188,
+            "merging": 28034
+          },
+          "style_distribution": {
+            "assertive": 61156,
+            "cautious": 68124,
+            "normal": 125942
+          },
+          "episode_kind_distribution": {
+            "isolated": 40,
+            "nominal": 15,
+            "random": 45
+          }
+        },
+        "realism": {
+          "speed_within_limit_rate": 0.997739,
+          "accel_plausible_rate": 1.0,
+          "implied_accel_plausible_rate": 1.0,
+          "negative_lane_gaps": 0,
+          "speed_over_limit_percentiles": {
+            "p5": 0.302,
+            "p50": 0.932,
+            "p95": 1.05
+          },
+          "time_headway_percentiles_s": {
+            "p5": 0.893,
+            "p50": 1.543,
+            "p95": 2.832
+          },
+          "unsafe_headway_rate": 0.000146,
+          "min_ttc_percentiles_s": {
+            "p5": 3.94,
+            "p50": 26.78,
+            "p95": 99.0
+          },
+          "critical_ttc_rate": 0.000756,
+          "scenario_kpis_mean": {
+            "forced_stops_on_accel_lane": 1.17,
+            "mean_merge_position_m": 45.665,
+            "merge_success_rate": 1.0,
+            "merges_completed": 11.43,
+            "merges_failed": 0.0,
+            "ramp_vehicles": 11.43
+          }
+        },
+        "diversity": {
+          "rationale_templates": 22,
+          "reasoning_templates": 1877,
+          "reasoning_template_ratio": 0.007354,
+          "edge_case_combinations": 15
+        }
+      },
+      "unsignalized_intersection": {
+        "completeness": {
+          "n_episodes": 100,
+          "n_records": 202453,
+          "schema_valid_rate": 1.0,
+          "metadata_consistency_rate": 1.0,
+          "outcome_coverage": 1.0,
+          "reasoning_core_steps_rate": 1.0,
+          "edge_case_episodes": {
+            "<none>": 25,
+            "comm_loss": 17,
+            "emergency_vehicle": 16,
+            "heavy_traffic": 20,
+            "legacy_vehicles": 14,
+            "occlusion": 16,
+            "simultaneous_arrival": 18
+          },
+          "maneuvers_present": [
+            "accelerate",
+            "decelerate",
+            "emergency_brake",
+            "maintain_speed",
+            "proceed",
+            "stop",
+            "yield"
+          ],
+          "communication_rate": 0.908008,
+          "messages_out_rate": 0.50712,
+          "maneuver_coverage": 1.0,
+          "missing_maneuvers": [],
+          "edge_case_coverage_min": 14
+        },
+        "consistency": {
+          "best_option_rate": 1.0,
+          "longitudinal_semantics_rate": 1.0,
+          "risk_ttc_consistency_rate": 1.0,
+          "decide_text_rate": 1.0,
+          "outcome_agreement_rate": 0.997893,
+          "longitudinal_outcome_agreement_rate": 0.997893,
+          "lane_change_outcome_agreement_rate": null,
+          "outcome_agreement_by_maneuver": {
+            "accelerate": 0.989041,
+            "decelerate": 0.998883,
+            "emergency_brake": 1.0,
+            "maintain_speed": 0.99789,
+            "stop": 0.99967,
+            "yield": 0.999916
+          },
+          "sender_consistency_rate": 1.0,
+          "protocol_reply_validity_rate": null,
+          "n_replies": 0,
+          "collision_free_rate": 1.0,
+          "episodes_with_agent_collisions": 0,
+          "teleports": 2
+        },
+        "balance": {
+          "maneuver_distribution": {
+            "accelerate": 13231,
+            "decelerate": 12532,
+            "emergency_brake": 36,
+            "maintain_speed": 99573,
+            "proceed": 19691,
+            "stop": 45460,
+            "yield": 11930
+          },
+          "maneuver_entropy": 0.7349,
+          "maneuver_imbalance_ratio": 2765.92,
+          "risk_distribution": {
+            "none": 128267,
+            "low": 14461,
+            "medium": 35432,
+            "high": 18343,
+            "critical": 5950
+          },
+          "role_distribution": {
+            "crossing": 202453
+          },
+          "style_distribution": {
+            "assertive": 49941,
+            "cautious": 52763,
+            "normal": 99749
+          },
+          "episode_kind_distribution": {
+            "isolated": 48,
+            "nominal": 15,
+            "random": 37
+          }
+        },
+        "realism": {
+          "speed_within_limit_rate": 0.996814,
+          "accel_plausible_rate": 1.0,
+          "implied_accel_plausible_rate": 0.99999,
+          "negative_lane_gaps": 0,
+          "speed_over_limit_percentiles": {
+            "p5": 0.0,
+            "p50": 0.92,
+            "p95": 1.05
+          },
+          "time_headway_percentiles_s": {
+            "p5": 1.324,
+            "p50": 2.491,
+            "p95": 4.695
+          },
+          "unsafe_headway_rate": 0.000427,
+          "min_ttc_percentiles_s": {
+            "p5": 1.31,
+            "p50": 5.53,
+            "p95": 53.815
+          },
+          "critical_ttc_rate": 0.02939,
+          "scenario_kpis_mean": {
+            "emergency_delay_s": 5.313,
+            "mean_agent_delay_s": 8.964,
+            "mean_delay_s": 8.621,
+            "near_misses": 2.54,
+            "throughput": 23.49
+          }
+        },
+        "diversity": {
+          "rationale_templates": 44,
+          "reasoning_templates": 26626,
+          "reasoning_template_ratio": 0.131517,
+          "edge_case_combinations": 23
+        }
+      }
+    },
+    "invalid_examples": []
+  },
+  "processed": {
+    "format": "cot",
+    "splits": {
+      "train": {
+        "n_samples": 41016,
+        "n_episodes": 233,
+        "samples_per_scenario": {
+          "adaptive_convoy": 6940,
+          "lane_merge": 16053,
+          "unsignalized_intersection": 18023
+        },
+        "maneuver_distribution": {
+          "accelerate": 6250,
+          "change_lane_left": 1121,
+          "change_lane_right": 21,
+          "decelerate": 6603,
+          "emergency_brake": 91,
+          "follow": 3000,
+          "maintain_speed": 9000,
+          "open_gap": 2930,
+          "proceed": 3000,
+          "stop": 6000,
+          "yield": 3000
+        },
+        "maneuver_entropy": 0.8645,
+        "imbalance_ratio": 428.57,
+        "scenario_maneuver_entropy": {
+          "adaptive_convoy": 0.6245,
+          "lane_merge": 0.9098,
+          "unsignalized_intersection": 0.9246
+        },
+        "per_scenario_maneuvers": {
+          "adaptive_convoy": {
+            "accelerate": 250,
+            "change_lane_right": 21,
+            "decelerate": 603,
+            "follow": 3000,
+            "maintain_speed": 3000,
+            "open_gap": 66
+          },
+          "lane_merge": {
+            "accelerate": 3000,
+            "change_lane_left": 1121,
+            "decelerate": 3000,
+            "emergency_brake": 68,
+            "maintain_speed": 3000,
+            "open_gap": 2864,
+            "stop": 3000
+          },
+          "unsignalized_intersection": {
+            "accelerate": 3000,
+            "decelerate": 3000,
+            "emergency_brake": 23,
+            "maintain_speed": 3000,
+            "proceed": 3000,
+            "stop": 3000,
+            "yield": 3000
+          }
+        },
+        "risk_distribution": {
+          "critical": 1295,
+          "high": 8241,
+          "low": 2225,
+          "medium": 7152,
+          "none": 22103
+        },
+        "duplicate_prompt_rate": 0.0
+      },
+      "val": {
+        "n_samples": 35675,
+        "n_episodes": 36,
+        "samples_per_scenario": {
+          "adaptive_convoy": 7164,
+          "lane_merge": 14574,
+          "unsignalized_intersection": 13937
+        },
+        "maneuver_distribution": {
+          "accelerate": 4617,
+          "change_lane_left": 193,
+          "change_lane_right": 5,
+          "decelerate": 4921,
+          "emergency_brake": 38,
+          "follow": 6470,
+          "maintain_speed": 11742,
+          "open_gap": 656,
+          "proceed": 1876,
+          "stop": 4078,
+          "yield": 1079
+        },
+        "maneuver_entropy": 0.7641,
+        "imbalance_ratio": 2348.4,
+        "scenario_maneuver_entropy": {
+          "adaptive_convoy": 0.218,
+          "lane_merge": 0.7204,
+          "unsignalized_intersection": 0.837
+        },
+        "per_scenario_maneuvers": {
+          "adaptive_convoy": {
+            "accelerate": 44,
+            "change_lane_right": 5,
+            "decelerate": 115,
+            "follow": 6470,
+            "maintain_speed": 526,
+            "open_gap": 4
+          },
+          "lane_merge": {
+            "accelerate": 3251,
+            "change_lane_left": 193,
+            "decelerate": 3498,
+            "emergency_brake": 27,
+            "maintain_speed": 6199,
+            "open_gap": 652,
+            "stop": 754
+          },
+          "unsignalized_intersection": {
+            "accelerate": 1322,
+            "decelerate": 1308,
+            "emergency_brake": 11,
+            "maintain_speed": 5017,
+            "proceed": 1876,
+            "stop": 3324,
+            "yield": 1079
+          }
+        },
+        "risk_distribution": {
+          "critical": 878,
+          "high": 3633,
+          "low": 1939,
+          "medium": 4794,
+          "none": 24431
+        },
+        "duplicate_prompt_rate": 0.0
+      },
+      "test": {
+        "n_samples": 30499,
+        "n_episodes": 31,
+        "samples_per_scenario": {
+          "adaptive_convoy": 5813,
+          "lane_merge": 9502,
+          "unsignalized_intersection": 15184
+        },
+        "maneuver_distribution": {
+          "accelerate": 3630,
+          "change_lane_left": 114,
+          "change_lane_right": 2,
+          "decelerate": 3947,
+          "emergency_brake": 3,
+          "follow": 5278,
+          "maintain_speed": 9672,
+          "open_gap": 204,
+          "proceed": 1799,
+          "stop": 4747,
+          "yield": 1103
+        },
+        "maneuver_entropy": 0.7582,
+        "imbalance_ratio": 4836.0,
+        "scenario_maneuver_entropy": {
+          "adaptive_convoy": 0.2056,
+          "lane_merge": 0.6621,
+          "unsignalized_intersection": 0.8259
+        },
+        "per_scenario_maneuvers": {
+          "adaptive_convoy": {
+            "accelerate": 31,
+            "change_lane_right": 2,
+            "decelerate": 45,
+            "follow": 5278,
+            "maintain_speed": 440,
+            "open_gap": 17
+          },
+          "lane_merge": {
+            "accelerate": 2269,
+            "change_lane_left": 114,
+            "decelerate": 2461,
+            "emergency_brake": 1,
+            "maintain_speed": 4189,
+            "open_gap": 187,
+            "stop": 281
+          },
+          "unsignalized_intersection": {
+            "accelerate": 1330,
+            "decelerate": 1441,
+            "emergency_brake": 2,
+            "maintain_speed": 5043,
+            "proceed": 1799,
+            "stop": 4466,
+            "yield": 1103
+          }
+        },
+        "risk_distribution": {
+          "critical": 732,
+          "high": 2720,
+          "low": 1709,
+          "medium": 4680,
+          "none": 20658
+        },
+        "duplicate_prompt_rate": 0.0
+      }
+    },
+    "leakage_episodes": 0,
+    "train_test_prompt_overlap": 0.0,
+    "answer_parse_rate": 1.0,
+    "sample_tokens_estimate": {
+      "p50": 866.0,
+      "p95": 1694.75,
+      "p100": 3098.75
+    },
+    "diversity": {
+      "distinct_1": 0.005607,
+      "distinct_2": 0.020381,
+      "answer_templates": 4563,
+      "sample_size": 20000
+    }
+  },
+  "processed_by_format": {
+    "instruct": {
+      "answer_parse_rate": 1.0,
+      "leakage_episodes": 0
+    },
+    "cot": {
+      "answer_parse_rate": 1.0,
+      "leakage_episodes": 0
+    }
+  },
+  "checks": {
+    "passed": true,
+    "n_passed": 38,
+    "n_checks": 38
+  }
+}

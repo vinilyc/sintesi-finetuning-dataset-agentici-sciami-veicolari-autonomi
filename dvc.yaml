@@ -1,0 +1,94 @@
+# Phase 2 pipeline: generate (O3) -> build (O3) -> validate (O4).
+# Phase 3 pipeline: train (O5, round 0) -> self_improve (closed-loop rounds, benchmark, report).
+# Run from the activated virtual environment:  dvc repro   (or: dvc repro validate)
+stages:
+  generate:
+    cmd: python scripts/generate_dataset.py
+    deps:
+      - scripts/generate_dataset.py
+      - src/dataset/generation.py
+      - src/simulation
+      - src/agents
+      - configs/scenarios
+    params:
+      - configs/dataset.yaml:
+          - generation
+    outs:
+      - data/raw
+
+  build:
+    cmd: python scripts/build_dataset.py
+    deps:
+      - scripts/build_dataset.py
+      - src/dataset/build.py
+      - src/dataset/curation.py
+      - src/dataset/formats.py
+      - src/dataset/io.py
+      - data/raw
+    params:
+      - configs/dataset.yaml:
+          - build
+    outs:
+      - data/processed
+      - data/splits
+
+  validate:
+    cmd: python scripts/validate_dataset.py
+    deps:
+      - scripts/validate_dataset.py
+      - src/dataset/quality.py
+      - src/dataset/report.py
+      - configs/quality.yaml
+      - data/raw
+      - data/processed
+    metrics:
+      - reports/quality/metrics.json:
+          cache: false
+    outs:
+      - reports/quality/report.md:
+          cache: false
+      - reports/quality/checks.json:
+          cache: false
+      - reports/quality/figures:
+          cache: false
+
+  train:
+    cmd: python scripts/train_sft.py
+    deps:
+      - scripts/train_sft.py
+      - src/training/sft.py
+      - src/training/data.py
+      - src/training/config.py
+      - data/processed/instruct/train.jsonl
+    params:
+      - configs/training.yaml:
+          - model
+          - lora
+          - sft
+    outs:
+      - models/round_00
+
+  self_improve:
+    cmd: python scripts/self_improve.py
+    deps:
+      - scripts/self_improve.py
+      - src/training
+      - src/simulation
+      - src/agents
+      - configs/scenarios
+      - models/round_00
+      - data/processed/instruct/test.jsonl
+    params:
+      - configs/training.yaml:
+          - inference
+          - benchmark
+          - loop
+    outs:
+      - runs/self_improve:
+          persist: true   # rounds already completed are resumed, not recomputed
+    metrics:
+      - reports/training/metrics.json:
+          cache: false
+    plots:
+      - reports/training/figures:
+          cache: false

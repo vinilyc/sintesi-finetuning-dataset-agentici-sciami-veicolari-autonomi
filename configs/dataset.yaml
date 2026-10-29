@@ -1,0 +1,28 @@
+# Phase 2 - synthetic dataset: generation plan (O3) and curation/splitting (O3/O4).
+# Tracked by DVC as the params file of the `generate` and `build` stages (dvc.yaml).
+version: 1.1.0  # 1.1.0: belief state (agent memory) in records and prompts
+
+generation:
+  out: data/raw
+  workers: 5                 # parallel SUMO instances
+  duration: null             # override every scenario duration [s] (null = YAML of the scenario)
+  scenarios:                 # seeds are seed_start .. seed_start + episodes - 1
+    lane_merge: {episodes: 100, seed_start: 1000}
+    unsignalized_intersection: {episodes: 100, seed_start: 2000}
+    adaptive_convoy: {episodes: 100, seed_start: 3000}
+  coverage:
+    nominal: 15              # episodes per scenario without any edge case
+    isolated_per_edge_case: 8  # episodes per edge case with only that edge case active
+    # the remaining episodes sample edge cases (and their combinations) with the YAML probabilities
+
+build:
+  raw: data/raw
+  out: data/processed
+  splits: data/splits
+  split: {train: 0.8, val: 0.1, test: 0.1}   # by episode, stratified by scenario and episode kind
+  seed: 42
+  formats: [instruct, cot]
+  redundancy:
+    keep_every: 6            # in a run of equivalent consecutive decisions keep one every N (= 3 s)
+  balance:                   # applied to the train split only
+    max_per_class: 3000      # per (scenario, maneuver); rarer classes are kept entirely

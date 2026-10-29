@@ -26,10 +26,11 @@ def load_config(name_or_path: str | Path) -> ScenarioConfig:
         return ScenarioConfig.model_validate(yaml.safe_load(f))
 
 
-def create_scenario(config: ScenarioConfig, seed: int, force_edge_cases: tuple[str, ...] = ()) -> Scenario:
+def create_scenario(config: ScenarioConfig, seed: int, force_edge_cases: tuple[str, ...] = (),
+                    random_edge_cases: bool = True) -> Scenario:
     if config.name not in SCENARIOS:
         raise KeyError(f"unknown scenario {config.name!r}; available: {sorted(SCENARIOS)}")
-    return SCENARIOS[config.name](config, seed, force_edge_cases)
+    return SCENARIOS[config.name](config, seed, force_edge_cases, random_edge_cases)
 
 
 __all__ = ["SCENARIOS", "Scenario", "ScenarioConfig", "create_scenario", "load_config"]

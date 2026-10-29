@@ -1,0 +1,207 @@
+schema: '2.0'
+stages:
+  generate:
+    cmd: python scripts/generate_dataset.py
+    deps:
+    - path: configs/scenarios
+      hash: md5
+      md5: 5cc80be3ffc0823306c56f4cc8555b01.dir
+      size: 4780
+      nfiles: 3
+    - path: scripts/generate_dataset.py
+      hash: md5
+      md5: d81e6bceca2eb9bf562e912d61529835
+      size: 1698
+    - path: src/agents
+      hash: md5
+      md5: 1f40d2e4b372c3476f0662deaf05ae5e.dir
+      size: 195271
+      nfiles: 18
+    - path: src/dataset/generation.py
+      hash: md5
+      md5: 9fb56e10ec6f800e24220f0b8d2b94af
+      size: 6378
+    - path: src/simulation
+      hash: md5
+      md5: 94b6a4ddc85fe2e9224589614eddaf94.dir
+      size: 211965
+      nfiles: 27
+    params:
+      configs/dataset.yaml:
+        generation:
+          out: data/raw
+          workers: 5
+          duration:
+          scenarios:
+            lane_merge:
+              episodes: 100
+              seed_start: 1000
+            unsignalized_intersection:
+              episodes: 100
+              seed_start: 2000
+            adaptive_convoy:
+              episodes: 100
+              seed_start: 3000
+          coverage:
+            nominal: 15
+            isolated_per_edge_case: 8
+    outs:
+    - path: data/raw
+      hash: md5
+      md5: cf96504c4b1ba69813c94835190fb487.dir
+      size: 2261799568
+      nfiles: 2501
+  build:
+    cmd: python scripts/build_dataset.py
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: cf96504c4b1ba69813c94835190fb487.dir
+      size: 2261799568
+      nfiles: 2501
+    - path: scripts/build_dataset.py
+      hash: md5
+      md5: ba9463317b99c9671e8fb4b8fcb29a0c
+      size: 1378
+    - path: src/dataset/build.py
+      hash: md5
+      md5: 499a615c9ad417f6728089f3d7f2b5ea
+      size: 4907
+    - path: src/dataset/curation.py
+      hash: md5
+      md5: a10af2bbb7938e80083ebeb14f1064af
+      size: 4598
+    - path: src/dataset/formats.py
+      hash: md5
+      md5: 0a66f84b8867dff835dd64e9c01a8b2f
+      size: 9975
+    - path: src/dataset/io.py
+      hash: md5
+      md5: feac82d77c018f98a6d52f0767cc504a
+      size: 2268
+    params:
+      configs/dataset.yaml:
+        build:
+          raw: data/raw
+          out: data/processed
+          splits: data/splits
+          split:
+            train: 0.8
+            val: 0.1
+            test: 0.1
+          seed: 42
+          formats:
+          - instruct
+          - cot
+          redundancy:
+            keep_every: 6
+          balance:
+            max_per_class: 3000
+    outs:
+    - path: data/processed
+      hash: md5
+      md5: b47b70b705e0d306d0fb2345a80cd817.dir
+      size: 864206691
+      nfiles: 7
+    - path: data/splits
+      hash: md5
+      md5: 1c0c95b5672a15bffc932dbca3a39f5a.dir
+      size: 66767
+      nfiles: 1
+  validate:
+    cmd: python scripts/validate_dataset.py
+    deps:
+    - path: configs/quality.yaml
+      hash: md5
+      md5: 75cf6061e691237fc2de248429c984ab
+      size: 2505
+    - path: data/processed
+      hash: md5
+      md5: b47b70b705e0d306d0fb2345a80cd817.dir
+      size: 864206691
+      nfiles: 7
+    - path: data/raw
+      hash: md5
+      md5: cf96504c4b1ba69813c94835190fb487.dir
+      size: 2261799568
+      nfiles: 2501
+    - path: scripts/validate_dataset.py
+      hash: md5
+      md5: f146fae9ab3d0095df1dd45d8f8fb9fd
+      size: 4034
+    - path: src/dataset/quality.py
+      hash: md5
+      md5: f989ffe435865d16f8c65fbd78ca4568
+      size: 21926
+    - path: src/dataset/report.py
+      hash: md5
+      md5: a10dc6400bb5df86e5232705b61fe111
+      size: 15861
+    outs:
+    - path: reports/quality/checks.json
+      hash: md5
+      md5: 82a4f5b35ae8401b08ea0ace59825280
+      size: 5279
+    - path: reports/quality/figures
+      hash: md5
+      md5: 5d0c7b8b2b0a5a31331946efd4076a96.dir
+      size: 246104
+      nfiles: 5
+    - path: reports/quality/metrics.json
+      hash: md5
+      md5: 908c94c69ded0d056ca9c468da28c3d2
+      size: 23464
+    - path: reports/quality/report.md
+      hash: md5
+      md5: 0c5ff540478d402d5a8cbbe012ad47ee
+      size: 8647
+  train:
+    cmd: python scripts/train_sft.py
+    deps:
+    - path: data/processed/instruct/train.jsonl
+      hash: md5
+      md5: a66c19b6d8bed3830754d86a0c708ab0
+      size: 143254754
+    - path: scripts/train_sft.py
+      hash: md5
+      md5: 2b62773612a19bfbe3572bfdd0bb2d29
+      size: 2453
+    - path: src/training/config.py
+      hash: md5
+      md5: 511ca07f386d4ac9db6e342ff19ae9d6
+      size: 3381
+    - path: src/training/data.py
+      hash: md5
+      md5: cc33ce3244b2b6702d35ffe4de92a6c7
+      size: 1591
+    - path: src/training/sft.py
+      hash: md5
+      md5: 589052b28e62b4597be7cd7015f2073a
+      size: 3960
+    params:
+      configs/training.yaml:
+        lora:
+          r: 16
+          alpha: 32
+          dropout: 0.05
+          target_modules: all-linear
+        model:
+          base: Qwen/Qwen2.5-0.5B-Instruct
+          format: instruct
+          max_length: 3072
+        sft:
+          data: data/processed
+          out: models/round_00
+          epochs: 1
+          max_samples: 16000
+          learning_rate: 0.0002
+          batch_size: 4
+          grad_accum: 4
+          warmup_ratio: 0.03
+          seed: 42
+    outs:
+    - path: models/round_00
+      hash: md5
+      md5: ce008920e61c1296a934197267ee23b7.dir
+      size: 46689647
+      nfiles: 8

@@ -24,15 +24,16 @@ A ogni istante di decisione $t_k = k \cdot \Delta t$ (default $\Delta t = 0.5$ s
 $$P_t = \Sigma_i(E_t, M_t) \qquad B_t = \text{update}(B_{t-1}, P_t) \qquad R_t = \delta_i(P_t, B_t, \pi_i) \qquad A_t = \alpha_i(R_t)$$
 
 dove $M_t$ sono i messaggi V2V ricevuti dall'ultima decisione. Il record del dataset è la tupla
-$\langle P_t, R_t, A_t, O_{t+h} \rangle$ (`DecisionStep`), dove $O_{t+h}$ è l'esito osservato dopo l'orizzonte $h$
-(default 1 s: velocità, cambio corsia, collisione, uscita dalla simulazione).
+$\langle P_t, B_t, R_t, A_t, O_{t+h} \rangle$ (`DecisionStep`), dove $O_{t+h}$ è l'esito osservato dopo l'orizzonte $h$
+(velocità, cambio corsia, collisione, uscita dalla simulazione). $h = \Delta t = 0.5$ s, così l'esito dipende
+solo dall'azione registrata e non anche dalla decisione successiva.
 
 ## 2. Percezione $P_t$
 
 | Componente | Contenuto | Sorgente |
 | --- | --- | --- |
 | `ego` | posizione, velocità, accelerazione, heading, edge/corsia, posizione nella corsia | odometria (esatta) |
-| `neighbors` | veicoli entro il raggio di sensing (max 8), con relazione (`lead`, `follow`, `left_lead`, …, `other`), gap, velocità di avvicinamento, TTC | sensori, con rumore gaussiano e *dropout* (occlusioni) |
+| `neighbors` | veicoli entro il raggio di sensing (max 8), con relazione (`lead`, `follow`, `left_lead`, …, `other`), gap (negativo su una corsia adiacente = veicolo affiancato), velocità di avvicinamento, TTC | sensori, con rumore gaussiano e *dropout* (occlusioni) |
 | `road` | numero corsie, limite, distanza fine corsia / incrocio, percorso residuo, dati di scenario (`extras`) | mappa |
 | `inbox` | messaggi V2V ricevuti | canale V2V con raggio, perdita di pacchetti e latenza |
 
@@ -60,6 +61,14 @@ e latenza in passi di simulazione.
 ancora da evadere, le risposte alle proprie richieste, le richieste inviate e i *fatti* interni (impegni presi,
 tempo di attesa, membri del plotone, …). Le informazioni V2V vengono considerate "fresche" solo entro un TTL
 specifico (es. 1.5 s per i claim di attraversamento, 1 s per lo stato del predecessore nel plotone).
+
+Dalla versione 1.1.0 dello schema ogni record contiene anche un'istantanea di $B_t$ presa **prima** del
+ragionamento (`BeliefState`): i fatti della policy resi espliciti (`waiting_s`, `committed`, `yielding_to` con i
+secondi residui, `members`, `desired_speed`, …), le proprie richieste con le risposte ricevute, i propri messaggi
+della decisione precedente e i messaggi ancora freschi ricevuti prima dell'inbox corrente. Serve perché le
+decisioni della policy dipendono anche da questo stato: senza, chi impara dalle tracce vede lo stesso prompt con
+decisioni diverse (ad esempio "aspetto da 9 s: ho la precedenza" contro "sono appena arrivato"). Il difetto è
+emerso nella Fase 3 dalla valutazione in closed loop (vedi [fine_tuning.md](../phase3/fine_tuning.md)).
 
 ## 5. Ragionamento $R_t$
 
@@ -95,6 +104,19 @@ Oltre alla manovra, l'azione contiene i messaggi V2V da inviare. Il modello di g
 **livello di sicurezza di basso livello** (velocità sicura rispetto al leader, limiti di accelerazione): l'agente
 decide *cosa* fare, SUMO garantisce la fisica. Gli agenti non effettuano cambi di corsia autonomi
 (`laneChangeMode 512`): ogni cambio corsia nasce da una decisione registrata nel dataset.
+
+Perché lo strato di sicurezza non contraddica le decisioni (e quindi le etichette del dataset):
+
+- gli agenti hanno `speedFactor` fisso a 1.1: SUMO limita anche `setSpeed` a limite × speedFactor, e con il
+  fattore casuale di default un `accelerate` poteva restare senza effetto;
+- il tipo di veicolo degli agenti ha `sigma = 0` (nessuna guida imperfetta) e, nella fusione, `tau = 0.5` s,
+  non più restrittivo dell'headway dei profili (0.72–1.76 s): altrimenti SUMO rifiutava cambi di corsia che la
+  policy considerava sicuri;
+- le manovre non critiche (`accelerate`, `decelerate`, `maintain_speed`, `open_gap`, cambi corsia) raggiungono
+  la velocità target con al massimo la decelerazione di comfort del profilo per intervallo di decisione;
+  `stop`, `yield`, `proceed`, `follow` ed `emergency_brake` sono applicate subito.
+
+Il controllo "accordo decisione-esito" della Fase 2 ([qualita.md](../phase2/qualita.md)) misura questa proprietà.
 
 ## 7. Diagrammi UML
 

@@ -9,7 +9,7 @@ simulation:
   step_length: 0.1        # [s]
   duration: 120.0         # [s]
   decision_interval: 0.5  # [s] PRA loop period of every agent
-  outcome_horizon: 1.0    # [s] look-ahead used to label decision outcomes
+  outcome_horizon: 0.5    # [s] look-ahead used to label decision outcomes (= decision interval)
   time_to_teleport: 60.0
 
 perception:

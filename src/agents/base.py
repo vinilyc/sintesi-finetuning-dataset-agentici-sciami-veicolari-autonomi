@@ -10,12 +10,16 @@ from src.agents.schema import (
     LANE_CHANGE_OF,
     Action,
     AgentDescriptor,
+    BeliefState,
     Perception,
     Performative,
     Reasoning,
     Topic,
     V2VMessage,
 )
+
+SENT_WINDOW = 0.5  # [s] own messages recalled in the belief state (those of the previous decision)
+REMEMBER_WINDOW = 2.0  # [s] received messages recalled in the belief state (covers the policies' TTLs)
 
 
 class AgentMemory:
@@ -76,7 +80,9 @@ class VehicleAgent(ABC):
         self.memory = AgentMemory()
         self.now = 0.0
         self._outbox: list[V2VMessage] = []
+        self._sent_log: list[V2VMessage] = []
         self._msg_counter = 0
+        self.belief: BeliefState | None = None
 
     @property
     def id(self) -> str:
@@ -90,6 +96,7 @@ class VehicleAgent(ABC):
 
     def step(self, perception: Perception) -> tuple[Reasoning, Action]:
         self.perceive(perception)
+        self.belief = self.snapshot(perception)
         reasoning = self.reason(perception)
         action = self.act(perception, reasoning)
         self.memory.facts["last_maneuver"] = action.maneuver
@@ -100,13 +107,32 @@ class VehicleAgent(ABC):
         self.memory.ingest(perception.inbox)
         self.memory.forget(self.now)
 
+    def snapshot(self, perception: Perception) -> BeliefState:
+        """Belief state before reasoning: what the agent knows beyond the current perception."""
+        inbox = {m.msg_id for m in perception.inbox}
+        remembered = [m for m in self.memory.latest.values()
+                      if m.msg_id not in inbox and self.now - m.timestamp <= REMEMBER_WINDOW]
+        requests = sorted(self.memory.sent.values(), key=lambda m: (m.timestamp, m.msg_id))
+        return BeliefState(
+            facts=self.belief_facts(perception),
+            sent=[m for m in self._sent_log if self.now - m.timestamp <= SENT_WINDOW],
+            remembered=sorted(remembered, key=lambda m: (m.timestamp, m.msg_id)),
+            my_requests=requests,
+            replies=[self.memory.replies[m.msg_id] for m in requests if m.msg_id in self.memory.replies],
+        )
+
+    def belief_facts(self, perception: Perception) -> dict[str, Any]:
+        """Policy state shown to a learned policy (JSON-safe); subclasses add their own."""
+        last = self.memory.facts.get("last_maneuver")
+        return {"last_maneuver": last.value if last is not None else None}
+
     @abstractmethod
     def reason(self, perception: Perception) -> Reasoning:
         """Deliberate on the current perception and belief state."""
 
     def act(self, perception: Perception, reasoning: Reasoning) -> Action:
         chosen = reasoning.chosen_option()
-        messages, self._outbox = self._outbox, []
+        messages = self.flush_outbox()
         return Action(
             maneuver=chosen.maneuver,
             target_speed=chosen.target_speed,
@@ -139,3 +165,15 @@ class VehicleAgent(ABC):
         if performative == Performative.REQUEST and receiver is not None:
             self.memory.sent[msg.msg_id] = msg
         return msg
+
+    def flush_outbox(self) -> list[V2VMessage]:
+        messages, self._outbox = self._outbox, []
+        self._sent_log = [m for m in self._sent_log if self.now - m.timestamp <= SENT_WINDOW] + messages
+        return messages
+
+    def retract(self, action: Action) -> None:
+        """Forget the messages of an action that was decided but not executed (overridden by a controller)."""
+        ids = {m.msg_id for m in action.messages}
+        for msg_id in ids:
+            self.memory.sent.pop(msg_id, None)
+        self._sent_log = [m for m in self._sent_log if m.msg_id not in ids]

@@ -46,8 +46,9 @@ regola della precedenza a destra.
 | Zona di coordinamento | 80 m prima della linea di arresto |
 | Protocollo | claim broadcast `request/crossing` a ogni decisione (movimento, ETA, impegno, emergenza, tempo di attesa); `inform/crossing status=cleared` all'uscita; TTL 1.5 s |
 | Priorità (calcolata localmente, antisimmetrica) | impegnato > emergenza > in attesa da più di 5 s (anti-starvation) > ETA minore (margine 1 s) > precedenza a destra > id |
+| Coerenza delle decisioni | ogni claim ricevuto è confrontato con il proprio claim inviato nello stesso istante, così i due veicoli valutano gli stessi dati e la regola antisimmetrica dà la precedenza a uno solo; tra due veicoli impegnati vince chi si è impegnato prima (`committed_at`); entro la distanza di arresto non ci si impegna se manca il claim aggiornato di un veicolo in conflitto (perdita V2V) |
 | Veicoli non connessi | rilevati dai sensori: si cede se sono nell'incrocio o arrivano da destra/di fronte; dopo 5 s di attesa si cede solo a chi non può più fermarsi |
-| Sicurezza | impegno irrevocabile entro la distanza di arresto; risoluzione dei deadlock come ultima risorsa (8 s, id minore) |
+| Sicurezza | impegno irrevocabile entro la distanza di arresto; un veicolo è "in coda" solo dietro un leader sulla propria corsia di avvicinamento (un veicolo che attraversa davanti è un conflitto, non una coda); risoluzione dei deadlock come ultima risorsa (8 s, id minore) |
 | Metriche | throughput, ritardo medio (agenti e totale), ritardo del mezzo di emergenza, near-miss nell'area di incrocio |
 
 | Edge case | Effetto |

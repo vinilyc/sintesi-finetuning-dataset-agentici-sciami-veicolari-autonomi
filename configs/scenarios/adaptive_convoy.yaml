@@ -9,7 +9,7 @@ simulation:
   step_length: 0.1
   duration: 120.0
   decision_interval: 0.5
-  outcome_horizon: 1.0
+  outcome_horizon: 0.5
   time_to_teleport: 60.0
 
 perception:

@@ -4,7 +4,11 @@ Protocol: inside the coordination zone every connected vehicle broadcasts a
 ``REQUEST/crossing`` claim (movement, ETA, committed, emergency, waiting time)
 at each decision.  Each agent computes locally which conflicting claims have
 priority over its own (committed > emergency > long waiting > earlier ETA >
-right-hand rule > id) and yields to them; vehicles that do not communicate are handled through sensors
+right-hand rule > id) and yields to them.  Every claim received is compared with the agent's own claim
+broadcast at the same instant, so that both sides of a conflict evaluate the same data and the
+antisymmetric priority rule grants the right of way to exactly one of them; an agent never commits
+to crossing while the latest claim of a conflicting vehicle is missing (V2V loss).  Vehicles that do not
+communicate are handled through sensors
 using the right-before-left rule.  On exit a ``INFORM/crossing`` with status
 ``cleared`` releases the claim.
 """
@@ -17,6 +21,7 @@ from dataclasses import dataclass
 from src.agents.base import VehicleAgent
 from src.agents.policies.common import (
     MAX_DECEL,
+    base_facts,
     car_following_options,
     cruise_speed,
     describe_ego,
@@ -50,6 +55,7 @@ CLAIM_TTL = 1.5  # [s]
 STARVATION_WAIT = 5.0  # [s] vehicles stopped longer than this gain priority
 DEADLOCK_WAIT = 8.0  # [s]
 LEGACY_RANGE = 50.0  # [m] from the junction centre
+CLAIM_HISTORY = 6  # own past claims kept to match the epoch of the received ones
 START_ACCEL = 2.0  # [m/s^2] used to estimate the earliest arrival time
 
 
@@ -108,12 +114,13 @@ class Claim:
     emergency: bool = False
     speed: float = 0.0
     waited: float = 0.0
+    committed_at: float | None = None
 
     @classmethod
     def from_message(cls, m: V2VMessage) -> Claim:
         c = m.content
         return cls(m.sender, c["origin"], c["destination"], c["eta"], c["committed"], c["emergency"], c["speed"],
-                   c.get("waited", 0.0))
+                   c.get("waited", 0.0), c.get("committed_at"))
 
     @property
     def movement(self) -> tuple[str, str]:
@@ -134,6 +141,9 @@ def has_priority(other: Claim, me: Claim) -> tuple[bool, str]:
     """Whether ``other`` goes before ``me``, and why."""
     if other.committed != me.committed:
         return other.committed, "it is already committed to crossing" if other.committed else "I am already committed"
+    if other.committed and other.committed_at is not None and me.committed_at is not None             and other.committed_at != me.committed_at:
+        first = other.committed_at < me.committed_at
+        return first, "it committed before me" if first else "I committed first"
     if other.emergency != me.emergency:
         return other.emergency, "it is an emergency vehicle" if other.emergency else "I am an emergency vehicle"
     o_starving, m_starving = other.waited >= STARVATION_WAIT, me.waited >= STARVATION_WAIT
@@ -168,6 +178,22 @@ class IntersectionAgent(VehicleAgent):
         self.origin = origin
         self.destination = destination
         self.zone = coordination_zone
+        self._sent_claims: dict[float, Claim] = {}  # broadcast time -> own claim
+        self._last_decision: float | None = None
+
+    def belief_facts(self, p: Perception) -> dict:
+        facts = self.memory.facts
+        since = facts.get("waiting_since")
+        released = self.memory.fresh(Topic.CROSSING, self.now, 10.0)
+        return {
+            **super().belief_facts(p),
+            **base_facts(self, p),
+            "waiting_s": 0.0 if since is None else round(self.now - since, 1),
+            "committed": bool(facts.get("committed", False)),
+            "committed_at": facts.get("committed_at"),
+            "cleared": bool(facts.get("cleared", False)),
+            "released_by": sorted(s for s, m in released.items() if m.content.get("status") == "cleared"),
+        }
 
     @property
     def movement(self) -> tuple[str, str]:
@@ -195,11 +221,19 @@ class IntersectionAgent(VehicleAgent):
             car_following_options(p, rb, self.profile, cruise)
         else:
             self._negotiate(p, rb, cruise)
+        self._last_decision = self.now
         return rb.decide()
 
     # ------------------------------------------------------------------ #
 
     def _claim(self, p: Perception, eta: float, committed: bool, status: str, waited: float = 0.0) -> None:
+        committed_at = self.memory.facts.setdefault("committed_at", round(self.now, 2)) if committed else None
+        if status != "cleared":
+            self._sent_claims[round(self.now, 2)] = Claim(self.id, self.origin, self.destination, round(eta, 2),
+                                                          committed, self.profile.emergency, round(p.ego.speed, 2),
+                                                          round(waited, 1), committed_at)
+            for t in sorted(self._sent_claims)[:-CLAIM_HISTORY]:
+                del self._sent_claims[t]
         self.send(
             Performative.REQUEST if status != "cleared" else Performative.INFORM,
             Topic.CROSSING,
@@ -212,6 +246,7 @@ class IntersectionAgent(VehicleAgent):
                 "emergency": self.profile.emergency,
                 "speed": round(p.ego.speed, 2),
                 "waited": round(waited, 1),
+                **({"committed_at": committed_at} if committed else {}),
             },
         )
 
@@ -259,7 +294,8 @@ class IntersectionAgent(VehicleAgent):
                    facts.get("committed", False), self.profile.emergency, v, waited)
 
         lead = nearest(p, Relation.LEAD)
-        if lead is not None and gap_of(lead) < d and not me.committed:
+        # queued only behind a vehicle on my own approach lane (a crossing vehicle ahead is a conflict, not a queue)
+        if lead is not None and lead.lane_id == p.ego.lane_id and gap_of(lead) < d and not me.committed:
             rb.observe(f"I am queued behind {lead.id}, {gap_of(lead):.1f} m ahead, which reaches the junction first.")
             self._claim(p, me.eta, committed=False, status="queued", waited=waited)
             car_following_options(p, rb, self.profile, cruise)
@@ -268,7 +304,8 @@ class IntersectionAgent(VehicleAgent):
             return
 
         crossing = self.memory.fresh(Topic.CROSSING, self.now, CLAIM_TTL)
-        claims = {s: Claim.from_message(m) for s, m in crossing.items() if m.content.get("status") != "cleared"}
+        crossing = {s: m for s, m in crossing.items() if m.content.get("status") != "cleared"}
+        claims = {s: Claim.from_message(m) for s, m in crossing.items()}
         released = {
             s for s, m in self.memory.fresh(Topic.CROSSING, self.now, 10.0).items()
             if m.content.get("status") == "cleared"
@@ -282,15 +319,25 @@ class IntersectionAgent(VehicleAgent):
         blockers: list[str] = []
         stopped_blockers = True
         claim_blockers: list[str] = []
+        commit_zone = d < v**2 / (2 * MAX_DECEL) + 2.0
         for c in sorted(conflicting, key=lambda c: c.eta):
-            first, why = has_priority(c, me)
+            sent = crossing[c.vehicle].timestamp
+            # same-epoch comparison: my claim broadcast when this one was sent (if any)
+            mine = self._sent_claims.get(round(sent, 2), me)
+            first, why = has_priority(c, mine)
+            stale = self._last_decision is not None and sent < self._last_decision - 1e-3
+            if not first and stale and commit_zone and not me.committed:
+                first = True
+                rb.infer(f"I should go before {c.describe()} ({why}), but its latest claim is missing (V2V loss): "
+                         "I wait for fresh information before committing.")
+            elif first:
+                rb.infer(f"{c.describe()} goes before me: {why}.")
+            else:
+                rb.infer(f"I go before {c.describe()}: {why}.")
             if first:
                 blockers.append(c.vehicle)
                 claim_blockers.append(c.vehicle)
                 stopped_blockers &= c.speed < 0.5 and not c.committed
-                rb.infer(f"{c.describe()} goes before me: {why}.")
-            else:
-                rb.infer(f"I go before {c.describe()}: {why}.")
 
         for n, arm, eta, inside in self._unannounced(p, set(claims) | released):
             if inside:
@@ -322,7 +369,7 @@ class IntersectionAgent(VehicleAgent):
                      "and as the lowest id among them I take the initiative.")
 
         clear = not blockers or me.committed or deadlock
-        if clear and d < v**2 / (2 * MAX_DECEL) + 2.0 and not me.committed:
+        if clear and commit_zone and not me.committed:
             facts["committed"] = me.committed = True
             rb.recall("I am within my stopping distance with a free path: I commit to crossing.")
         self._claim(p, me.eta, committed=me.committed, status="committed" if me.committed else "approaching",

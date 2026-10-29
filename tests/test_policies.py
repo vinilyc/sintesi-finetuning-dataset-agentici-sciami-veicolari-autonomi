@@ -129,10 +129,31 @@ def test_agent_ignores_non_conflicting_claims(rng):
 
 def test_queued_vehicle_follows_its_leader(rng):
     agent = IntersectionAgent(descriptor("ag_N_1", Role.CROSSING), rng, "N", "S")
-    lead = neighbor("ag_N_0", Relation.LEAD, 4.0, 0.0, ego_speed=0.5)
+    lead = neighbor("ag_N_0", Relation.LEAD, 4.0, 0.0, ego_speed=0.5).model_copy(update={"lane_id": "in_N_0"})
     reasoning, _ = agent.step(_approach(12.0, neighbors=[lead], v=0.5))
     assert reasoning.decision == Maneuver.STOP
     assert any("queued" in s.text for s in reasoning.steps)
+
+
+def test_vehicle_crossing_ahead_is_not_a_queue(rng):
+    """A leader inside the junction (another lane) must not make the agent skip the negotiation."""
+    agent = IntersectionAgent(descriptor("ag_N_1", Role.CROSSING), rng, "N", "E")
+    crossing = neighbor("ag_W_0", Relation.LEAD, 3.0, 6.0, ego_speed=5.0).model_copy(update={"lane_id": ":C_4_0"})
+    claim = _claim_msg("ag_W_0", "W", "E", 0.0, committed=True)
+    reasoning, _ = agent.step(_approach(4.0, [claim], neighbors=[crossing], v=5.0))
+    assert not any("queued" in s.text for s in reasoning.steps)
+    assert reasoning.decision in (Maneuver.YIELD, Maneuver.STOP)
+
+
+def test_agent_does_not_commit_on_a_stale_claim(rng):
+    """Within stopping distance, a missing fresh claim of a conflicting vehicle blocks the commitment."""
+    agent = IntersectionAgent(descriptor("ag_N_0", Role.CROSSING), rng, "N", "S")
+    old = _claim_msg("ag_E_0", "E", "W", 3.0).model_copy(update={"timestamp": 9.4})
+    agent.step(_approach(30.0, [old], v=10.0).model_copy(update={"timestamp": 9.5}))
+    reasoning, action = agent.step(_approach(8.0, v=10.0))  # t=10.0: no new claim from ag_E_0 since 9.4
+    assert reasoning.decision != Maneuver.PROCEED
+    assert _sent(action, Performative.REQUEST, Topic.CROSSING)[0].content["committed"] is False
+    assert any("missing" in s.text for s in reasoning.steps)
 
 
 def test_agent_yields_to_unannounced_vehicle_on_its_right(rng):

@@ -1,0 +1,5 @@
+# experiment artifacts and model weights: not project knowledge
+runs/
+models/
+# thesis proposal: gitignored, but part of the project knowledge
+!proposta_progetto_MORABITO.docx

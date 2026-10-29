@@ -1,0 +1,60 @@
+# Phase 3 - fine-tuning (O5) and closed-loop self-improvement of the decision model.
+# Params file of the DVC stages `train`, `benchmark` and `self_improve` (dvc.yaml).
+version: 1.0.0
+
+model:
+  base: Qwen/Qwen2.5-0.5B-Instruct
+  format: instruct            # target format of data/processed (instruct = decision JSON only, fast in closed loop)
+  max_length: 3072            # prompt + answer tokens; longer samples are dropped, never truncated
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+  data: data/processed
+  out: models/round_00
+  epochs: 1
+  max_samples: 16000          # seeded subsample of the train split (null = all 41k: ~3.5 h on an RTX 3070)
+  learning_rate: 2.0e-4
+  batch_size: 4
+  grad_accum: 4
+  warmup_ratio: 0.03
+  seed: 42
+
+inference:
+  max_new_tokens: 192         # longest answer of the dataset: ~180 tokens
+  max_batch: 16               # agents decided in one forward pass (larger instants are split)
+  cache_len: 4096              # prompt + answer; congested intersections reach ~3.5k tokens (inbox + memory)
+  shield: true                # rule-based safety layer: overrides the model only in critical situations
+
+benchmark:                    # fixed closed-loop episodes, never used for training (gate of every round)
+  duration: 90.0
+  open_loop_samples: 600      # samples of the test split scored without simulation
+  scenarios:                  # nominal episodes first, then random edge-case combinations
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # self-improvement rounds 1..rounds
+  root: runs/self_improve
+  rounds: 3
+  rollout:
+    duration: 90.0
+    episodes_per_scenario: 3
+    seed_start: 5000          # round r uses seeds seed_start + 100 r + i
+    nominal_share: 0.2        # the other episodes force one edge case, drawn by failure rate (curriculum)
+  selection:
+    keep_agreeing: 0.1        # share of states where the model already agrees with the expert
+    speed_tolerance: 1.0      # [m/s] target-speed error still counted as agreement
+    failure_window: 3.0       # [s] decisions before an agent collision are failure states
+    failure_repeat: 3         # failure states are repeated (oversampled) in the round dataset
+  finetune:
+    epochs: 1
+    learning_rate: 1.0e-4
+    replay_samples: 4000      # samples of the original train split mixed in every round (no forgetting)
+  gate:
+    max_collision_increase: 0 # benchmark agent collisions may not grow
+    min_score_gain: 0.0       # benchmark score must improve by more than this

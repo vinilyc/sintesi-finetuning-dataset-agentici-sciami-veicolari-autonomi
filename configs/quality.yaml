@@ -1,0 +1,46 @@
+# Phase 2 - quality gates of the dataset (objective O4), applied by scripts/validate_dataset.py.
+# Paths address metrics.json; "*" matches any key (e.g. every scenario). A missing metric fails.
+seed: 0
+primary_format: cot
+
+# maneuvers every scenario must exhibit (completeness of the action space)
+expected_maneuvers:
+  lane_merge: [maintain_speed, accelerate, decelerate, change_lane_left, open_gap]
+  unsignalized_intersection: [maintain_speed, accelerate, decelerate, yield, proceed, stop]
+  adaptive_convoy: [maintain_speed, accelerate, decelerate, follow, open_gap, change_lane_right]
+
+checks:
+  # completeness
+  raw.overall.completeness.schema_valid_rate: {min: 1.0}
+  raw.overall.completeness.metadata_consistency_rate: {min: 1.0}
+  raw.overall.completeness.outcome_coverage: {min: 1.0}
+  raw.overall.completeness.reasoning_core_steps_rate: {min: 1.0}
+  raw.per_scenario.*.completeness.maneuver_coverage: {min: 1.0}
+  raw.per_scenario.*.completeness.edge_case_coverage_min: {min: 8}
+  # consistency
+  raw.overall.consistency.best_option_rate: {min: 1.0}
+  raw.overall.consistency.longitudinal_semantics_rate: {min: 0.999}
+  raw.overall.consistency.risk_ttc_consistency_rate: {min: 1.0}
+  raw.overall.consistency.decide_text_rate: {min: 1.0}
+  raw.overall.consistency.sender_consistency_rate: {min: 1.0}
+  raw.overall.consistency.protocol_reply_validity_rate: {min: 1.0}
+  raw.per_scenario.*.consistency.longitudinal_outcome_agreement_rate: {min: 0.97}
+  raw.overall.consistency.lane_change_outcome_agreement_rate: {min: 0.7}
+  raw.overall.consistency.collision_free_rate: {min: 1.0}
+  raw.overall.consistency.episodes_with_agent_collisions: {max: 0}
+  # realism
+  raw.overall.realism.speed_within_limit_rate: {min: 0.99}
+  raw.overall.realism.accel_plausible_rate: {min: 0.999}
+  raw.overall.realism.implied_accel_plausible_rate: {min: 0.999}
+  raw.overall.realism.negative_lane_gaps: {max: 0}   # lead/follow only
+  raw.overall.realism.unsafe_headway_rate: {max: 0.02}
+  # balance (curated train split)
+  processed.splits.train.maneuver_entropy: {min: 0.6}
+  processed.splits.train.scenario_maneuver_entropy.*: {min: 0.5}
+  # format, leakage, diversity
+  processed.leakage_episodes: {max: 0}
+  processed.train_test_prompt_overlap: {max: 0.0}
+  processed.answer_parse_rate: {min: 1.0}
+  processed_by_format.*.answer_parse_rate: {min: 1.0}
+  processed.splits.train.duplicate_prompt_rate: {max: 0.001}
+  processed.sample_tokens_estimate.p95: {max: 2048}
