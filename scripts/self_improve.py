@@ -5,6 +5,7 @@ Needs the round 0 adapter (scripts/train_sft.py). Resumable: completed rounds ar
 Examples:
     python scripts/self_improve.py
     python scripts/self_improve.py --rounds 1
+    python scripts/self_improve.py --workers 3     # episodes in parallel (one model copy each on the GPU)
 """
 
 from __future__ import annotations
@@ -25,11 +26,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "training.yaml")
     parser.add_argument("--rounds", type=int, help="override loop.rounds")
+    parser.add_argument("--workers", type=int, help="override inference.workers (results do not depend on it)")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
     if args.rounds is not None:
         cfg.loop.rounds = args.rounds
+    if args.workers is not None:
+        cfg.inference.workers = args.workers
     state = loop.run(cfg, args.config, progress=lambda msg: print(msg, flush=True))
     for r in state["rounds"]:
         b = r["benchmark"]

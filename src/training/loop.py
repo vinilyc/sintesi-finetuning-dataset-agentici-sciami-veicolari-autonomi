@@ -18,7 +18,6 @@ The state of the loop is ``rounds.json`` in the loop root: an interrupted run re
 
 from __future__ import annotations
 
-import gc
 import json
 import random
 import subprocess
@@ -28,7 +27,6 @@ from typing import Any
 
 from src.dataset.formats import to_sample
 from src.training.config import TrainingConfig
-from src.training.controller import LearnedController
 from src.training.data import read_jsonl, subsample, write_jsonl
 from src.training.evaluation import (
     closed_loop_metrics,
@@ -38,7 +36,7 @@ from src.training.evaluation import (
     open_loop_metrics,
 )
 from src.training.inference import DecisionModel
-from src.training.rollout import curriculum, run_rollouts
+from src.training.rollout import ModelController, curriculum, run_rollouts
 from src.training.sft import ADAPTER
 from src.utils.config import PROJECT_ROOT
 
@@ -92,14 +90,15 @@ def benchmark(cfg: TrainingConfig, adapter: Path | None, out_dir: Path, progress
     if cached.exists():
         return json.loads(cached.read_text(encoding="utf-8"))
     b = cfg.benchmark
+    workers = cfg.inference.workers
     if adapter is None:
-        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, None, "expert", progress)
+        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, None, "expert", progress, workers)
         result = {"model": "expert", "closed_loop": _expert_closed_loop(out_dir / "rollouts")}
     else:
+        make_controller = ModelController(cfg.model.base, str(adapter), cfg.inference, cfg.model.format)
+        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, make_controller, str(adapter), progress, workers)
         own = model is None
         model = model or DecisionModel(cfg.model.base, adapter, cfg.inference)
-        controller = LearnedController(model.complete, cfg.model.format, cfg.inference.shield)
-        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, controller, str(adapter), progress)
         test = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "test.jsonl"
         samples = subsample(read_jsonl(test), b.open_loop_samples, seed=0)
         answers = model.complete([s["messages"][:2] for s in samples])
@@ -183,12 +182,9 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         ro = cfg.loop.rollout
         specs = curriculum(list(cfg.benchmark.scenarios), ro.episodes_per_scenario, ro.seed_start + 100 * r,
                            ro.nominal_share, failure_rates, rng)
-        model = DecisionModel(cfg.model.base, Path(incumbent["adapter"]), cfg.inference)
-        controller = LearnedController(model.complete, cfg.model.format, cfg.inference.shield)
-        run_rollouts(specs, rdir / "rollouts", ro.duration, controller, incumbent["adapter"], progress)
-        model.close()
-        del model, controller
-        gc.collect()
+        make_controller = ModelController(cfg.model.base, incumbent["adapter"], cfg.inference, cfg.model.format)
+        run_rollouts(specs, rdir / "rollouts", ro.duration, make_controller, incumbent["adapter"], progress,
+                     cfg.inference.workers)
 
         # 2. selection + aggregation with the previous rounds and replay of the original data
         selected, counts = select(rdir / "rollouts", cfg, r, rng)

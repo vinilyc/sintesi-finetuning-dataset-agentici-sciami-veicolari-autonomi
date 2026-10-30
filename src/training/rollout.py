@@ -3,51 +3,106 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import random
 import time
-from dataclasses import asdict
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from src.dataset.generation import EpisodeSpec
 from src.simulation.runner import DecisionController, EpisodeRunner
 from src.simulation.scenarios import create_scenario, load_config
+from src.training.config import InferenceSettings
 
 ROLLOUT_FILE = "rollout.json"
 
+MakeController = Callable[[], DecisionController]
+
+
+@dataclass(frozen=True)
+class ModelController:
+    """Picklable recipe of the learned controller: every worker process loads its own copy of the model."""
+
+    base: str
+    adapter: str
+    inference: InferenceSettings
+    fmt: str
+
+    def __call__(self) -> DecisionController:
+        from src.training.controller import LearnedController
+        from src.training.inference import DecisionModel
+
+        model = DecisionModel(self.base, self.adapter, self.inference)
+        return LearnedController(model.complete, self.fmt, self.inference.shield)
+
 
 def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
-                 controller: DecisionController | None = None, label: str = "expert",
-                 progress=print) -> list[dict[str, Any]]:
-    """Run the episodes one after the other (one GPU); episodes already on disk are kept (resumable)."""
+                 make_controller: MakeController | None = None, label: str = "expert",
+                 progress=print, workers: int = 1) -> list[dict[str, Any]]:
+    """Run the episodes in ``workers`` processes; episodes already on disk are kept (resumable).
+
+    Every worker builds its controller once (``None``: expert policies) and runs one
+    episode at a time with its own SUMO, so an episode does not depend on how many run
+    alongside it.  The GPU memory of the models belongs to the workers and is released
+    when they exit, before the fine-tuning of the round.
+    """
     out_dir = Path(out_dir)
-    entries = []
-    for i, spec in enumerate(specs, 1):
+    entries: dict[str, dict[str, Any]] = {}
+    todo = []
+    for spec in specs:
         marker = out_dir / spec.scenario / spec.episode_id / ROLLOUT_FILE
         if marker.exists():
-            entries.append(json.loads(marker.read_text(encoding="utf-8")))
-            continue
-        config = load_config(spec.scenario)
-        config.simulation.duration = duration
-        scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
-        start = time.perf_counter()
-        result = EpisodeRunner(scenario, out_dir, controller=controller).run()
-        m = result.metadata.metrics
-        entry = {
-            **asdict(spec),
-            "episode_id": spec.episode_id,
-            "controller": label,
-            "edge_cases": result.metadata.variant["edge_cases"],
-            "n_decisions": result.metadata.n_decisions,
-            "collisions_involving_agents": m["collisions_involving_agents"],
-            "wall_time_s": round(time.perf_counter() - start, 1),
-        }
-        marker.write_text(json.dumps(entry, indent=2), encoding="utf-8")
-        entries.append(entry)
-        progress(f"[{i}/{len(specs)}] {spec.episode_id} ({spec.kind} {list(spec.forced)}) by {label}: "
-                 f"{entry['n_decisions']} decisions, agent collisions {entry['collisions_involving_agents']}, "
-                 f"{entry['wall_time_s']} s")
-    return entries
+            entries[spec.episode_id] = json.loads(marker.read_text(encoding="utf-8"))
+        else:
+            todo.append(spec)
+    if todo:
+        context = multiprocessing.get_context("spawn")  # CUDA cannot be shared with forked children
+        with ProcessPoolExecutor(min(workers, len(todo)), mp_context=context, initializer=_init_worker,
+                                 initargs=(make_controller,)) as pool:
+            futures = {pool.submit(_run_episode, spec, out_dir, duration, label): spec for spec in todo}
+            try:
+                for future in as_completed(futures):
+                    spec, entry = futures[future], future.result()
+                    entries[spec.episode_id] = entry
+                    progress(f"[{len(entries)}/{len(specs)}] {spec.episode_id} ({spec.kind} {list(spec.forced)}) "
+                             f"by {label}: {entry['n_decisions']} decisions, agent collisions "
+                             f"{entry['collisions_involving_agents']}, {entry['wall_time_s']} s")
+            except BaseException:
+                pool.shutdown(cancel_futures=True)  # finished episodes are on disk: the next run resumes
+                raise
+    return [entries[spec.episode_id] for spec in specs]
+
+
+_controller: DecisionController | None = None
+
+
+def _init_worker(make_controller: MakeController | None) -> None:
+    global _controller
+    _controller = make_controller() if make_controller is not None else None
+
+
+def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str) -> dict[str, Any]:
+    config = load_config(spec.scenario)
+    config.simulation.duration = duration
+    scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
+    start = time.perf_counter()
+    result = EpisodeRunner(scenario, out_dir, controller=_controller).run()
+    m = result.metadata.metrics
+    entry = {
+        **asdict(spec),
+        "episode_id": spec.episode_id,
+        "controller": label,
+        "edge_cases": result.metadata.variant["edge_cases"],
+        "n_decisions": result.metadata.n_decisions,
+        "collisions_involving_agents": m["collisions_involving_agents"],
+        "wall_time_s": round(time.perf_counter() - start, 1),
+    }
+    (out_dir / spec.scenario / spec.episode_id / ROLLOUT_FILE).write_text(json.dumps(entry, indent=2),
+                                                                          encoding="utf-8")
+    return entry
 
 
 def curriculum(scenarios: list[str], episodes: int, seed_start: int, nominal_share: float,

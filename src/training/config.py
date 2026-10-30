@@ -45,6 +45,7 @@ class InferenceSettings(_Config):
     max_batch: int = Field(16, gt=0)
     cache_len: int = Field(4096, gt=0)
     shield: bool = True
+    workers: int = Field(1, gt=0)   # closed-loop episodes in parallel, one model copy each (machine-dependent)
 
 
 class EpisodeSet(_Config):
