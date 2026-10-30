@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 
@@ -15,6 +16,7 @@ from src.dataset.formats import decision_payload, render_prompt
 from src.training.config import load_training_config
 from src.training.controller import LearnedController, parse_decision
 from src.training.evaluation import compare, open_loop_metrics
+from src.training import inference
 from src.training.inference import GraphDecoder
 from src.training.rollout import curriculum
 from src.utils.config import CONFIG_DIR
@@ -30,15 +32,35 @@ def tiny_model():
 
 
 def test_static_decoder_equals_greedy_generate(tiny_model):
-    """Left padding, static cache and the in-place mask give the same tokens as ``generate``."""
+    """Left padding, static cache, attended length and the in-place mask give the same tokens as
+    ``generate`` with the eager attention of Transformers."""
+    reference = copy.deepcopy(tiny_model)
+    reference.set_attn_implementation("eager")
     decoder = GraphDecoder(tiny_model, eos_ids=[95], pad_id=0, cache_len=96, max_new_tokens=12, max_batch=4)
+    decoder.lengths = [32, 64, 96]  # first chunk (width 30) attends 64 positions, the second (width 12) 32
     rng = random.Random(1)
     prompts = [[rng.randrange(1, 95) for _ in range(n)] for n in (5, 17, 9, 30, 12)]
     outputs = decoder.generate(prompts)  # 5 prompts with max_batch 4: two chunks, padded bucket
     for prompt, out in zip(prompts, outputs):
-        ref = tiny_model.generate(torch.tensor([prompt]), max_new_tokens=12, do_sample=False, eos_token_id=95,
-                                  pad_token_id=0)[0, len(prompt):].tolist()
+        ref = reference.generate(torch.tensor([prompt]), max_new_tokens=12, do_sample=False, eos_token_id=95,
+                                 pad_token_id=0)[0, len(prompt):].tolist()
         assert out == ref[:len(out)] and (len(out) == 12 or ref[len(out)] == 95)
+
+
+def test_gqa_attention_equals_sdpa_with_repeated_heads():
+    torch.manual_seed(0)
+    b, h, kvh, q, keys, d, length = 3, 14, 2, 5, 40, 16, 24
+    key, value = torch.randn(b, kvh, keys, d), torch.randn(b, kvh, keys, d)
+    k = key[:, :, :length].repeat_interleave(h // kvh, dim=1)  # head i uses K/V head i // (h // kvh)
+    v = value[:, :, :length].repeat_interleave(h // kvh, dim=1)
+    module = torch.nn.Module()
+    module.num_key_value_groups, module.is_causal = h // kvh, True
+    for rows in (1, q):  # decoding step (own kernel) and prompt (SDPA)
+        query = torch.randn(b, h, rows, d)
+        mask = torch.where(torch.rand(b, 1, rows, length) < 0.3, inference.NEG, 0.0)
+        out, _ = inference._gqa_attention(module, query, key, value, mask, scaling=0.25)
+        ref = torch.nn.functional.scaled_dot_product_attention(query, k, v, attn_mask=mask, scale=0.25)
+        torch.testing.assert_close(out, ref.transpose(1, 2), atol=1e-5, rtol=1e-5)
 
 
 def test_decoder_skips_prompts_that_do_not_fit(tiny_model):

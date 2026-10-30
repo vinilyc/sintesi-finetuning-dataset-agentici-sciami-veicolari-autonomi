@@ -8,39 +8,81 @@ removes it by recording one decoding step in a CUDA graph per batch size:
 
 * the KV cache is a fixed-size :class:`StaticCache`, so tensors keep their addresses;
 * the attention mask is passed as an additive 4-D tensor, updated in place;
-* the prompt is prefilled with an ordinary forward pass, then the graph is replayed once per token.
+* the prompt is prefilled with ordinary forward passes, then the graph is replayed once per token.
+
+The memory traffic of a step is kept to what the batch needs:
+
+* attention reads only the first ``length`` positions of the cache, the smallest
+  bucket holding prompt + answer (one graph per batch size and length, same cache);
+* the 14 query heads of Qwen2.5 share 2 key/value heads: in a decoding step
+  :func:`_gqa_attention` attends without copying K/V per head (the SDPA path of
+  Transformers repeats them whenever a mask is given: ~4x slower steps on an L40).
 
 Decoding is greedy, so the result equals ``generate(do_sample=False)``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, StaticCache
+from transformers import AttentionInterface, AutoModelForCausalLM, AutoTokenizer, StaticCache
+from transformers.integrations.sdpa_attention import sdpa_attention_forward
+from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask
 
 from src.training.config import InferenceSettings
 
 NEG = -1e9  # additive mask value of hidden positions (finite: no NaN for fully masked padding rows)
+GQA_ATTENTION = "gqa_additive"
+
+
+def _gqa_attention(module, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor,
+                   attention_mask: torch.Tensor, scaling: float | None = None, dropout: float = 0.0,
+                   **kwargs) -> tuple[torch.Tensor, None]:
+    """Attention with an additive mask over the first ``mask width`` keys.
+
+    query [B, H, Q, D], key/value [B, KVH, K, D] -> output [B, Q, H, D].  A prompt
+    (Q > 1) goes to the memory-efficient SDPA kernel.  A decoding step (Q = 1) is
+    bandwidth-bound: the heads of a group become rows of one matrix product against
+    their K/V head, as in eager attention (softmax in float32) but without
+    materialising the repeated keys and values.
+    """
+    b, h, q, d = query.shape
+    kvh, length = key.shape[1], attention_mask.shape[-1]
+    k, v = key[:, :, :length], value[:, :, :length]
+    if q > 1:
+        return sdpa_attention_forward(module, query, k, v, attention_mask, dropout=dropout, scaling=scaling,
+                                      **kwargs)
+    rep = h // kvh
+    scores = torch.matmul(query.reshape(b, kvh, rep * q, d), k.transpose(-1, -2))
+    scores = scores.view(b, kvh, rep, q, length) * (scaling if scaling is not None else d ** -0.5)
+    scores = scores + attention_mask[:, :, None]  # [B, 1, Q, L] -> [B, 1, 1, Q, L]
+    probs = torch.softmax(scores, dim=-1, dtype=torch.float32).to(query.dtype)
+    out = torch.matmul(probs.view(b, kvh, rep * q, length), v)
+    return out.view(b, h, q, d).transpose(1, 2).contiguous(), None
+
+
+AttentionInterface.register(GQA_ATTENTION, _gqa_attention)
+ALL_MASK_ATTENTION_FUNCTIONS.register(GQA_ATTENTION, eager_mask)  # masks built by Transformers: additive too
 
 
 @dataclass
 class _Slot:
-    """Static buffers and recorded decoding step for one batch size."""
+    """Static buffers and recorded decoding steps for one batch size."""
 
     cache: StaticCache
     ids: torch.Tensor  # [B, 1] last generated token
     positions: torch.Tensor  # [B, 1] rotary position of that token
-    mask: torch.Tensor  # [B, 1, 1, L] additive attention mask
-    logits: torch.Tensor | None = None  # [B, V] output of the recorded step
-    graph: torch.cuda.CUDAGraph | None = None
+    mask: torch.Tensor  # [B, 1, 1, cache_len] additive attention mask
+    logits: dict[int, torch.Tensor] = field(default_factory=dict)  # attended length -> [B, V] output of its graph
+    graphs: dict[int, torch.cuda.CUDAGraph] = field(default_factory=dict)
 
 
 class GraphDecoder:
     def __init__(self, model, eos_ids: list[int], pad_id: int, cache_len: int, max_new_tokens: int,
                  max_batch: int, use_graphs: bool = True) -> None:
+        model.set_attn_implementation(GQA_ATTENTION)
         self.model = model
         self.eos = torch.tensor(eos_ids, device=model.device)
         self.pad_id = pad_id
@@ -49,6 +91,7 @@ class GraphDecoder:
         self.max_batch = max_batch
         self.use_graphs = use_graphs and model.device.type == "cuda"
         self.buckets = [b for b in (1, 2, 4, 8, 16, 32, 64) if b < max_batch] + [max_batch]
+        self.lengths = [n for n in (512, 1024, 2048, 4096, 8192) if n < cache_len] + [cache_len]
         self._slots: dict[int, _Slot] = {}
 
     @property
@@ -78,14 +121,16 @@ class GraphDecoder:
             ids[r, width - len(p):] = torch.tensor(p, device=device)
             valid[r, width - len(p):] = True
         lengths = valid.sum(1, keepdim=True)
+        length = next(n for n in self.lengths if n >= width + self.max_new)  # attended cache positions
         slot = self._slot(bucket)
+        self._graph(slot, length)  # recorded before the prefill: warm-up steps write into the cache
 
-        # prefill: causal + padding mask over the whole static cache
+        # prefill: causal + padding mask over the attended positions
         self._reset(slot)
         keys = torch.zeros((bucket, self.cache_len), dtype=torch.bool, device=device)
         keys[:, :width] = valid
-        causal = torch.ones((width, self.cache_len), dtype=torch.bool, device=device).tril()
-        allowed = causal[None] & keys[:, None, :]
+        causal = torch.ones((width, length), dtype=torch.bool, device=device).tril()
+        allowed = causal[None] & keys[:, None, :length]
         prefill_mask = torch.where(allowed, 0.0, NEG).to(self.model.dtype)[:, None]
         out = self.model(input_ids=ids, attention_mask=prefill_mask, position_ids=(valid.cumsum(1) - 1).clamp(min=0),
                          past_key_values=slot.cache, use_cache=True, logits_to_keep=1)
@@ -99,7 +144,7 @@ class GraphDecoder:
             slot.ids.copy_(token)
             slot.positions.copy_(lengths + i)
             slot.mask[:, 0, 0, width + i] = 0.0
-            logits = self._step(slot)
+            logits = self._step(slot, length)
             token = logits.argmax(-1, keepdim=True)
             generated.append(token)
             done |= torch.isin(token, self.eos)
@@ -122,29 +167,34 @@ class GraphDecoder:
             mask=torch.full((bucket, 1, 1, self.cache_len), NEG, dtype=dtype, device=device),
         )
         slot.mask[..., 0] = 0.0
-        self._forward(slot)  # initialises the cache tensors (lazy) before any recording
-        if self.use_graphs:
-            stream = torch.cuda.Stream()
-            stream.wait_stream(torch.cuda.current_stream())
-            with torch.cuda.stream(stream):
-                for _ in range(2):  # warm-up outside the graph, as required by CUDA graph capture
-                    self._forward(slot)
-            torch.cuda.current_stream().wait_stream(stream)
-            slot.graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(slot.graph):
-                slot.logits = self._forward(slot)
+        self._forward(slot, self.cache_len)  # initialises the cache tensors (lazy) before any recording
         self._slots[bucket] = slot
         return slot
 
-    def _forward(self, slot: _Slot) -> torch.Tensor:
-        return self.model(input_ids=slot.ids, attention_mask=slot.mask, position_ids=slot.positions,
+    def _graph(self, slot: _Slot, length: int) -> None:
+        """Record the decoding step of ``slot`` attending ``length`` cache positions (once)."""
+        if not self.use_graphs or length in slot.graphs:
+            return
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for _ in range(2):  # warm-up outside the graph, as required by CUDA graph capture
+                self._forward(slot, length)
+        torch.cuda.current_stream().wait_stream(stream)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            slot.logits[length] = self._forward(slot, length)
+        slot.graphs[length] = graph
+
+    def _forward(self, slot: _Slot, length: int) -> torch.Tensor:
+        return self.model(input_ids=slot.ids, attention_mask=slot.mask[..., :length], position_ids=slot.positions,
                           past_key_values=slot.cache, use_cache=True).logits[:, -1]
 
-    def _step(self, slot: _Slot) -> torch.Tensor:
-        if slot.graph is None:
-            return self._forward(slot)
-        slot.graph.replay()
-        return slot.logits
+    def _step(self, slot: _Slot, length: int) -> torch.Tensor:
+        if length not in slot.graphs:
+            return self._forward(slot, length)
+        slot.graphs[length].replay()
+        return slot.logits[length]
 
     @staticmethod
     def _reset(slot: _Slot) -> None:
