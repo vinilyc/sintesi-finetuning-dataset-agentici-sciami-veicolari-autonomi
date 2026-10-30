@@ -32,11 +32,17 @@ from src.utils.config import PROJECT_ROOT  # noqa: E402
 
 
 def default_adapter(cfg) -> Path:
-    """Incumbent of the self-improvement loop if any, else the round 0 adapter."""
-    state = PROJECT_ROOT / cfg.loop.root / STATE_FILE
+    """Incumbent of the self-improvement loop if any, else the round 0 adapter.
+
+    The path is rebuilt from the round number: the state file holds absolute paths of the
+    machine that ran the loop.
+    """
+    root = PROJECT_ROOT / cfg.loop.root
+    state = root / STATE_FILE
     if state.exists():
-        s = json.loads(state.read_text(encoding="utf-8"))
-        return Path(s["rounds"][s["incumbent"]]["adapter"])
+        incumbent = json.loads(state.read_text(encoding="utf-8"))["incumbent"]
+        if incumbent > 0:
+            return root / f"round_{incumbent:02d}" / ADAPTER
     return PROJECT_ROOT / cfg.sft.out / ADAPTER
 
 
