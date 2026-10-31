@@ -11,6 +11,7 @@ import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
 
 from src.agents.policies import MergeAgent
+from src.agents.policies.common import MAX_DECEL
 from src.agents.schema import DecisionStep, Maneuver, Performative, Relation, RiskLevel, Role, Topic
 from src.dataset.formats import decision_payload, render_prompt
 from src.training.config import load_training_config
@@ -200,6 +201,19 @@ def test_belief_records_requests_replies_and_policy_state(rng):
     record = record.model_copy(update={"belief": b, "time": 10.5})
     prompt = render_prompt(record)
     assert "Memory:" in prompt and f"my request [{request.msg_id}] to main_1" in prompt and "reject 0.1 s ago" in prompt
+    assert "desired_speed=27.80" in prompt and "last_maneuver" not in prompt  # the model must not copy it
+
+
+def test_prompt_gives_the_safe_gap_of_lane_neighbors(rng):
+    """Leader: ego follows it; follower in the target lane: it follows ego (as the merge expert checks)."""
+    agent, record = _merge_record(rng)  # ego 15 m/s on the acceleration lane, main_1 left follower at 25 m/s
+    prof = agent.profile
+    follow = prof.min_gap + prof.time_headway * 25.0 + (25.0**2 - 15.0**2) / (2 * MAX_DECEL)
+    assert f"main_1 [left_follow] gap 4.0 m (safe {follow:.1f} m)" in render_prompt(record)
+    lead = neighbor("main_2", Relation.LEAD, 30.0, 10.0, 15.0)
+    p = record.perception.model_copy(update={"neighbors": [lead]})
+    lead_gap = prof.min_gap + prof.time_headway * 15.0 + (15.0**2 - 10.0**2) / (2 * MAX_DECEL)
+    assert f"gap 30.0 m (safe {lead_gap:.1f} m)" in render_prompt(record.model_copy(update={"perception": p}))
 
 
 def test_retracted_messages_leave_the_belief(rng):

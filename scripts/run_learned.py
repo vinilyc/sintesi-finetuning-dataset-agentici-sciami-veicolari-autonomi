@@ -61,7 +61,8 @@ def main() -> None:
     parser.add_argument("--adapter", type=Path, help="LoRA adapter (default: incumbent model)")
     parser.add_argument("--seed", type=int, default=9001)
     parser.add_argument("--edge-case", action="append", default=[], help="force an edge case (repeatable)")
-    parser.add_argument("--duration", type=float, default=90.0)
+    parser.add_argument("--duration", type=float, default=180.0,
+                        help="cap [s]: the episode ends when the scenario task is complete (lane merge: all merged)")
     parser.add_argument("--no-shield", action="store_true", help="never override the model")
     parser.add_argument("--out", type=Path, default=PROJECT_ROOT / "runs" / "demo")
     parser.add_argument("--gui", action="store_true", help="run with sumo-gui")
@@ -88,7 +89,8 @@ def main() -> None:
     config = load_config(args.scenario)
     config.simulation.duration = args.duration
     scenario = create_scenario(config, args.seed, tuple(args.edge_case), random_edge_cases=not args.edge_case)
-    result = EpisodeRunner(scenario, args.out, gui=args.gui, controller=controller, cosim=cosim).run()
+    result = EpisodeRunner(scenario, args.out, gui=args.gui, controller=controller, cosim=cosim,
+                           until_finished=True).run()
     if model is not None:
         model.close()
     if args.expert:

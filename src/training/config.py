@@ -89,6 +89,7 @@ class FinetuneSettings(_Config):
 
 class GateSettings(_Config):
     max_collision_increase: int = Field(0, ge=0)
+    max_task_failure_increase: int = Field(0, ge=0)  # e.g. ramp vehicles that never merged
     min_score_gain: float = 0.0
 
 

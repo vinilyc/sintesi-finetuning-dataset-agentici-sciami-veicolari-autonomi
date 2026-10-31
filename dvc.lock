@@ -73,8 +73,8 @@ stages:
       size: 4598
     - path: src/dataset/formats.py
       hash: md5
-      md5: 0a66f84b8867dff835dd64e9c01a8b2f
-      size: 9975
+      md5: 5e016995f69356b0b97c03ed650f7bf5
+      size: 11234
     - path: src/dataset/io.py
       hash: md5
       md5: feac82d77c018f98a6d52f0767cc504a
@@ -100,8 +100,8 @@ stages:
     outs:
     - path: data/processed
       hash: md5
-      md5: b47b70b705e0d306d0fb2345a80cd817.dir
-      size: 864206691
+      md5: 49ec494d625f4d84c31a64e1e60b5b8d.dir
+      size: 863952705
       nfiles: 7
     - path: data/splits
       hash: md5
@@ -205,3 +205,97 @@ stages:
       md5: ce008920e61c1296a934197267ee23b7.dir
       size: 46689647
       nfiles: 8
+  self_improve:
+    cmd: python scripts/self_improve.py
+    deps:
+    - path: configs/scenarios
+      hash: md5
+      md5: 5cc80be3ffc0823306c56f4cc8555b01.dir
+      size: 4780
+      nfiles: 3
+    - path: data/processed/instruct/test.jsonl
+      hash: md5
+      md5: 69015980d4edd1b8f50ee98cfb61b66c
+      size: 122322349
+    - path: models/round_00
+      hash: md5
+      md5: ce008920e61c1296a934197267ee23b7.dir
+      size: 46689647
+      nfiles: 8
+    - path: scripts/self_improve.py
+      hash: md5
+      md5: abafb74bbfab7d70a16e070a843e0394
+      size: 2043
+    - path: src/agents
+      hash: md5
+      md5: 1f40d2e4b372c3476f0662deaf05ae5e.dir
+      size: 195271
+      nfiles: 18
+    - path: src/simulation
+      hash: md5
+      md5: 94b6a4ddc85fe2e9224589614eddaf94.dir
+      size: 211965
+      nfiles: 27
+    - path: src/training
+      hash: md5
+      md5: 4ae81b05ccb1b12e9553db85f07e56f0.dir
+      size: 161391
+      nfiles: 20
+    params:
+      configs/training.yaml:
+        benchmark:
+          duration: 90.0
+          open_loop_samples: 600
+          scenarios:
+            lane_merge:
+              seed_start: 9100
+              nominal: 1
+              random: 2
+            unsignalized_intersection:
+              seed_start: 9200
+              nominal: 1
+              random: 2
+            adaptive_convoy:
+              seed_start: 9300
+              nominal: 1
+              random: 2
+        inference:
+          max_new_tokens: 192
+          max_batch: 16
+          cache_len: 4096
+          shield: true
+        loop:
+          root: runs/self_improve
+          rounds: 3
+          rollout:
+            duration: 90.0
+            episodes_per_scenario: 3
+            seed_start: 5000
+            nominal_share: 0.2
+          selection:
+            keep_agreeing: 0.1
+            speed_tolerance: 1.0
+            failure_window: 3.0
+            failure_repeat: 3
+          finetune:
+            epochs: 1
+            learning_rate: 0.0001
+            replay_samples: 4000
+          gate:
+            max_collision_increase: 0
+            min_score_gain: 0.0
+    outs:
+    - path: reports/training/figures
+      hash: md5
+      md5: 82b12495e61d4044d6ee3c8782b32aa9.dir
+      size: 79316
+      nfiles: 2
+    - path: reports/training/metrics.json
+      hash: md5
+      md5: 6f72ef180eaffc55bf3f9bcab4a08e35
+      size: 3120
+    - path: runs/self_improve
+      hash: md5
+      md5: 845fe345e47f1961ffbb20af1c7a2061.dir
+      size: 917291270
+      nfiles: 702

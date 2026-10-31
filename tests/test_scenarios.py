@@ -91,3 +91,15 @@ def test_scenario_specific_metrics(episode):
     else:
         assert metrics["cut_in_performed"] and metrics["joined_at_s"] is not None
         assert any(e["event"] == "hard_brake" for e in result.metadata.metrics["events"])
+
+
+def test_lane_merge_runs_until_every_ramp_vehicle_has_merged(tmp_path):
+    """Ramp traffic arrives for 90 s: a 90 s episode leaves some vehicles on the ramp, the episode run
+    ``until_finished`` (cap 180 s) ends once all of them have merged, before the cap."""
+    config = load_config("lane_merge")
+    config.simulation.duration = 180.0
+    result = EpisodeRunner(create_scenario(config, 9001, ("dense_traffic",)), tmp_path, until_finished=True).run()
+    metrics, sim_time = result.metadata.metrics["scenario"], result.metadata.metrics["sim_time_s"]
+    assert metrics["merges_pending"] == 0 and metrics["merges_failed"] == 0
+    assert metrics["merge_completion_rate"] == 1.0 and metrics["merges_completed"] == metrics["ramp_vehicles"]
+    assert 90.0 < sim_time < 180.0

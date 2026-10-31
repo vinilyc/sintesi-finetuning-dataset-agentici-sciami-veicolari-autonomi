@@ -17,7 +17,9 @@ import json
 import re
 from typing import Any
 
-from src.agents.schema import DecisionStep, Maneuver, NeighborObservation, V2VMessage
+from src.agents.policies.common import safe_gap
+from src.agents.schema import (LEADING_RELATIONS, AgentProfile, DecisionStep, Maneuver, NeighborObservation, Relation,
+                               V2VMessage)
 
 FORMATS = ("instruct", "cot")
 
@@ -46,6 +48,12 @@ SCENARIO_CONTEXT = {
                        "hard braking, cut-ins, V2V degradation, speed-limit changes and join requests.",
 }
 
+# Facts of the policy state kept in the traces but not shown to the model.  The experts never decide
+# from their previous maneuver, yet consecutive labels nearly always repeat it (a merger stopped on the
+# acceleration lane stays stopped in 92% of the samples): with it in the prompt the model learns to copy
+# it (causal confusion) and, in closed loop, stays locked in its own last maneuver.
+HIDDEN_FACTS = frozenset({"last_maneuver"})
+
 _REASONING_LINE = re.compile(r"^\[(\w+)\] (.+)$")
 _TAG = re.compile(r"<(reasoning|decision)>\s*(.*?)\s*</\1>", re.S)
 
@@ -58,13 +66,30 @@ def _compact(content: dict[str, Any]) -> str:
     return json.dumps(content, separators=(", ", ": "), sort_keys=True)
 
 
-def _neighbor_line(n: NeighborObservation) -> str:
+def _safe_gap(n: NeighborObservation, speed: float, profile: AgentProfile) -> float | None:
+    """Safe gap between ego and a vehicle of its own or an adjacent lane, for ego's profile.
+
+    Derived from the perceived speeds like a safety-envelope layer (standstill gap + time headway +
+    braking margin): without it a small model has to do this arithmetic in its head to follow a
+    leader or judge a merge gap, and misjudges it about half of the time.
+    """
+    if n.gap is None or n.speed is None or n.relation == Relation.OTHER:
+        return None
+    if n.relation in LEADING_RELATIONS:
+        return safe_gap(speed, n.speed, profile)
+    return safe_gap(n.speed, speed, profile)
+
+
+def _neighbor_line(n: NeighborObservation, speed: float, profile: AgentProfile) -> str:
     if n.gap is None:
         where = f"distance {_num(n.distance, ' m', 1)}"
     elif n.gap < 0:
         where = f"alongside (overlap {-n.gap:.1f} m)"
     else:
         where = f"gap {n.gap:.1f} m"
+    safe = _safe_gap(n, speed, profile)
+    if safe is not None:
+        where += f" (safe {safe:.1f} m)"
     parts = [f"- {n.id} [{n.relation.value}] {where}", f"speed {_num(n.speed, ' m/s')}",
              f"closing {_num(n.closing_speed, ' m/s')}"]
     if n.ttc is not None:
@@ -100,7 +125,7 @@ def render_prompt(r: DecisionStep) -> str:
     if road.extras:
         lines.append("Context: " + ", ".join(f"{k}={_extra(v)}" for k, v in sorted(road.extras.items())))
     lines.append("Sensors:" if p.neighbors else "Sensors: no vehicle detected")
-    lines += [_neighbor_line(n) for n in p.neighbors]
+    lines += [_neighbor_line(n, e.speed, prof) for n in p.neighbors]
     lines.append("V2V inbox:" if p.inbox else "V2V inbox: empty")
     lines += [_message_line(m, a.id) for m in p.inbox]
     if r.belief is not None:
@@ -121,7 +146,8 @@ def _fact(v: Any) -> str:
 def _memory_lines(r: DecisionStep) -> list[str]:
     """The agent's own memory: policy state, own requests and replies, own recent messages, earlier messages."""
     b, ego = r.belief, r.agent.id
-    lines = ["Memory:", "- state: " + (", ".join(f"{k}={_fact(v)}" for k, v in sorted(b.facts.items())) or "none")]
+    facts = sorted((k, v) for k, v in b.facts.items() if k not in HIDDEN_FACTS)
+    lines = ["Memory:", "- state: " + (", ".join(f"{k}={_fact(v)}" for k, v in facts) or "none")]
     replies = {m.in_reply_to: m for m in b.replies}
     for m in b.my_requests:
         reply = replies.get(m.msg_id)

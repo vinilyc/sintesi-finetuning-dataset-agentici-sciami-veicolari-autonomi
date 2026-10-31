@@ -54,12 +54,15 @@ class _Pending:
 class EpisodeRunner:
     """Runs one episode of a scenario and writes ``traces.jsonl`` + ``metadata.json``.
 
-    Output layout: ``<output_dir>/<scenario>/<episode_id>/``.
+    Output layout: ``<output_dir>/<scenario>/<episode_id>/``.  With ``until_finished`` the episode
+    ends as soon as the scenario task is complete (``Scenario.finished``), ``duration`` being a cap.
     """
 
     def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
-                 controller: DecisionController | None = None, cosim: CoSimulation | None = None) -> None:
+                 controller: DecisionController | None = None, cosim: CoSimulation | None = None,
+                 until_finished: bool = False) -> None:
         self.scenario = scenario
+        self.until_finished = until_finished
         self.output_dir = Path(output_dir)
         self.gui = gui
         self.controller = controller
@@ -163,6 +166,8 @@ class EpisodeRunner:
                     self._resolve(pending.popleft(), records, env, collided_at, sim.outcome_horizon)
                 sc.collect(ctx)
                 if env.time >= sim.duration or (step > 10 and env.pending_vehicles() == 0):
+                    break
+                if self.until_finished and sc.finished(ctx):
                     break
             while pending:
                 self._resolve(pending.popleft(), records, env, collided_at, sim.outcome_horizon)

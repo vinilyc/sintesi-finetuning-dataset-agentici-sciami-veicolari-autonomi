@@ -2,8 +2,11 @@
 
 Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
 
-1. **rollout**: the incumbent model drives the agents in new episodes (unseen
-   seeds); the edge cases are drawn by failure rate (curriculum);
+1. **rollout**: the model of the previous round drives the agents in new episodes
+   (unseen seeds); the edge cases are drawn by its failure rates on the benchmark
+   (curriculum).  As in DAgger it is the latest model, even if the gate rejected it:
+   the states where a rejected candidate goes wrong (e.g. stuck on the acceleration
+   lane) are exactly the ones the next fine-tuning needs, and the incumbent rarely visits them;
 2. **verification and selection**: every visited state carries the expert label
    (computed on the state the *model* produced) and the simulated outcome.  Kept:
    the states where the model disagreed or needed an intervention, the states
@@ -11,9 +14,11 @@ Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
 3. **fine-tuning**: from the incumbent adapter, on the selected samples of all
    rounds so far (dataset aggregation) plus a replay of the original train split;
 4. **gate**: the candidate replaces the incumbent only if its benchmark score
-   improves and agent collisions do not increase.
+   improves and neither agent collisions nor task failures increase.
 
-The state of the loop is ``rounds.json`` in the loop root: an interrupted run resumes.
+The state of the loop is ``rounds.json`` in the loop root: an interrupted run resumes.  In a round
+directory ``dagger_rollouts`` holds the episodes of step 1 and ``rollouts`` the benchmark of the
+candidate: the benchmark metrics are computed on the latter only.
 """
 
 from __future__ import annotations
@@ -43,6 +48,7 @@ from src.utils.config import PROJECT_ROOT
 STATE_FILE = "rounds.json"
 BENCHMARK_FILE = "benchmark.json"
 SELECTED_FILE = "selected.jsonl"
+DAGGER_ROLLOUTS = "dagger_rollouts"  # episodes driven by the incumbent to collect states (step 1)
 
 
 # -- selection ---------------------------------------------------------------- #
@@ -113,8 +119,9 @@ def benchmark(cfg: TrainingConfig, adapter: Path | None, out_dir: Path, progress
 def _expert_closed_loop(rollout_dir: Path) -> dict[str, Any]:
     """KPIs and safety of the experts on the benchmark episodes (agreement metrics do not apply)."""
     m = closed_loop_metrics(rollout_dir)
-    return {"overall": {k: m["overall"][k] for k in ("episodes", "decisions", "agent_collisions", "teleports")},
-            "scenarios": {name: {k: s[k] for k in ("episodes", "decisions", "agent_collisions", "teleports", "kpi")}
+    keys = ("episodes", "decisions", "agent_collisions", "teleports", "task_failures")
+    return {"overall": {k: m["overall"][k] for k in keys},
+            "scenarios": {name: {k: s[k] for k in (*keys, "kpi")}
                           for name, s in m["scenarios"].items()}}
 
 
@@ -123,6 +130,8 @@ def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConf
     g = cfg.loop.gate
     if c["agent_collisions"] > i["agent_collisions"] + g.max_collision_increase:
         return False, f"agent collisions {c['agent_collisions']} > {i['agent_collisions']}"
+    if c.get("task_failures", 0) > i.get("task_failures", 0) + g.max_task_failure_increase:
+        return False, f"task failures {c['task_failures']} > {i.get('task_failures', 0)}"
     if c["score"] is None or c["score"] <= i["score"] + g.min_score_gain:
         return False, f"score {c['score']} does not improve on {i['score']}"
     return True, f"score {i['score']} -> {c['score']}, agent collisions {i['agent_collisions']} -> {c['agent_collisions']}"
@@ -174,20 +183,18 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         inc_bench = json.loads((inc_dir / BENCHMARK_FILE).read_text(encoding="utf-8"))
         rng = random.Random(f"loop:{r}")
 
-        # 1. rollouts of the incumbent, curriculum from its latest failure rates
-        failure_rates = inc_bench["closed_loop"]["failure_rates"]
-        previous = root / f"round_{r - 1:02d}" / "rollouts"
-        if r > 1 and previous.exists() and any(previous.glob("*/*/learner.jsonl")):
-            failure_rates = closed_loop_metrics(previous)["failure_rates"]
+        # 1. rollouts of the latest model, curriculum from its failure rates on the benchmark
+        collector = state["rounds"][-1]
+        collector_bench = json.loads((root / f"round_{r - 1:02d}" / BENCHMARK_FILE).read_text(encoding="utf-8"))
         ro = cfg.loop.rollout
         specs = curriculum(list(cfg.benchmark.scenarios), ro.episodes_per_scenario, ro.seed_start + 100 * r,
-                           ro.nominal_share, failure_rates, rng)
-        make_controller = ModelController(cfg.model.base, incumbent["adapter"], cfg.inference, cfg.model.format)
-        run_rollouts(specs, rdir / "rollouts", ro.duration, make_controller, incumbent["adapter"], progress,
+                           ro.nominal_share, collector_bench["closed_loop"]["failure_rates"], rng)
+        make_controller = ModelController(cfg.model.base, collector["adapter"], cfg.inference, cfg.model.format)
+        run_rollouts(specs, rdir / DAGGER_ROLLOUTS, ro.duration, make_controller, collector["adapter"], progress,
                      cfg.inference.workers)
 
         # 2. selection + aggregation with the previous rounds and replay of the original data
-        selected, counts = select(rdir / "rollouts", cfg, r, rng)
+        selected, counts = select(rdir / DAGGER_ROLLOUTS, cfg, r, rng)
         write_jsonl(rdir / SELECTED_FILE, selected)
         aggregated = [s for k in range(1, r + 1) for s in read_jsonl(root / f"round_{k:02d}" / SELECTED_FILE)]
         train = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "train.jsonl"
@@ -198,10 +205,12 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
                  f"({len(aggregated)} aggregated + {len(replay)} replay)")
 
         # 3. fine-tuning from the incumbent, 4. benchmark and gate
-        _finetune(cfg, rdir / "train.jsonl", Path(incumbent["adapter"]), rdir, config_path)
+        if not (rdir / ADAPTER / "adapter_model.safetensors").exists():  # resumed after the fine-tuning
+            _finetune(cfg, rdir / "train.jsonl", Path(incumbent["adapter"]), rdir, config_path)
         result = benchmark(cfg, rdir / ADAPTER, rdir, progress)
         promoted, reason = gate(result, inc_bench, cfg)
         state["rounds"].append({"round": r, "adapter": str(rdir / ADAPTER), "parent": state["incumbent"],
+                                "collector": collector["round"],
                                 "selected": counts, "train_samples": len(dataset),
                                 "benchmark": _summary(result), "promoted": promoted, "reason": reason})
         if promoted:

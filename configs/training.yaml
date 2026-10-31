@@ -57,4 +57,5 @@ loop:                         # self-improvement rounds 1..rounds
     replay_samples: 4000      # samples of the original train split mixed in every round (no forgetting)
   gate:
     max_collision_increase: 0 # benchmark agent collisions may not grow
+    max_task_failure_increase: 0  # nor agents that do not complete their task (e.g. ramp vehicles never merged)
     min_score_gain: 0.0       # benchmark score must improve by more than this

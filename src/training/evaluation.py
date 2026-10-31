@@ -10,7 +10,8 @@ Closed loop, on episodes driven by the model, per decision:
 
 The benchmark **score** is the share of decisions that the model got right *and*
 executed (no intervention), averaged over scenarios with equal weight; safety
-(agent collisions) and the task KPIs of each scenario are reported next to it.
+(agent collisions), task failures (e.g. ramp vehicles that never merged) and the
+task KPIs of each scenario are reported next to it.
 """
 
 from __future__ import annotations
@@ -27,10 +28,14 @@ from src.training.controller import LEARNER_FILE, LearnerStep, read_learner
 
 # Scenario KPIs reported by the benchmark: name -> True if higher is better
 KPIS = {
-    "lane_merge": {"merge_success_rate": True, "forced_stops_on_accel_lane": False},
+    "lane_merge": {"merge_completion_rate": True, "forced_stops_on_accel_lane": False},
     "unsignalized_intersection": {"mean_agent_delay_s": False, "near_misses": False},
     "adaptive_convoy": {"gap_error_rms_m": False, "min_intra_platoon_gap_m": True},
 }
+
+
+# Scenario metrics counting agents that did not complete their task: scenario -> metric names
+TASK_FAILURES = {"lane_merge": ("merges_failed", "merges_pending")}
 
 
 def _signature(messages: list[dict[str, Any]]) -> Counter:
@@ -89,6 +94,7 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
         s["episodes"].append(episode.episode_id)
         s["collisions"].append(m["collisions_involving_agents"])
         s["teleports"].append(m["teleports"])
+        s["task_failures"].append(sum(m["scenario"].get(k, 0) for k in TASK_FAILURES.get(episode.scenario, ())))
         for kpi in KPIS.get(episode.scenario, {}):
             s[f"kpi:{kpi}"].append(m["scenario"].get(kpi))
         for record, step, agreement in rows:
@@ -123,6 +129,7 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
             "score": _rate(sum(s["correct"]), n),
             "agent_collisions": sum(s["collisions"]),
             "teleports": sum(s["teleports"]),
+            "task_failures": sum(s["task_failures"]),
             "kpi": {k[4:]: _mean(v) for k, v in s.items() if k.startswith("kpi:")},
         }
     failure_rates = {name: {ec: round(f / t, 4) for ec, (f, t) in ecs.items() if t}
@@ -133,6 +140,7 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
         "decisions": sum(s["decisions"] for s in scenarios.values()),
         "agent_collisions": sum(s["agent_collisions"] for s in scenarios.values()),
         "teleports": sum(s["teleports"] for s in scenarios.values()),
+        "task_failures": sum(s["task_failures"] for s in scenarios.values()),
         "score": round(sum(scores) / len(scores), 4) if scores else None,
     }
     for key in ("valid_rate", "executed_rate", "maneuver_agreement", "agreement", "message_agreement"):

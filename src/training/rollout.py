@@ -89,7 +89,7 @@ def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str) 
     config.simulation.duration = duration
     scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
     start = time.perf_counter()
-    result = EpisodeRunner(scenario, out_dir, controller=_controller).run()
+    result = EpisodeRunner(scenario, out_dir, controller=_controller, until_finished=True).run()
     m = result.metadata.metrics
     entry = {
         **asdict(spec),

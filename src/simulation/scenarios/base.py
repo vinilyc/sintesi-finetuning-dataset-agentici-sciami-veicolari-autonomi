@@ -182,3 +182,7 @@ class Scenario(ABC):
 
     def metrics(self) -> dict[str, Any]:
         return {}
+
+    def finished(self, ctx: SimContext) -> bool:
+        """The task of the episode is complete (e.g. every ramp vehicle merged): the runner may stop early."""
+        return False

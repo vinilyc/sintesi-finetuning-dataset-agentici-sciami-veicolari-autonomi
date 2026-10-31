@@ -78,6 +78,7 @@ class LaneMergeScenario(Scenario):
         super().__init__(*args, **kwargs)
         self._segment: dict[str, str] = {}
         self._routes: dict[str, list[str]] = {}
+        self._ramp_ids: set[str] = set()  # every ramp vehicle of the demand, departed or not
         self._ramp_departed: set[str] = set()
         self._merged: set[str] = set()
         self._failed: set[str] = set()
@@ -140,6 +141,7 @@ class LaneMergeScenario(Scenario):
             agent = rng.random() < p.ramp_connected_ratio
             vid = f"{'ag' if agent else 'bg'}_ramp_{i}"
             vehicles.append(VehicleSpec(vid, "agent" if agent else "legacy", "r_ramp", t, depart_lane=0))
+            self._ramp_ids.add(vid)
         if self.active("slow_vehicle"):
             vehicles.append(VehicleSpec("bg_truck_0", "truck", "r_main", rng.uniform(2.0, 15.0), depart_lane=0))
         return vehicles
@@ -199,14 +201,20 @@ class LaneMergeScenario(Scenario):
                 self._merged.add(vid)
                 self._merge_points[vid] = s.lane_pos if s.road == "accel" else self.variant["accel_length"]
 
+    def finished(self, ctx: SimContext) -> bool:
+        return bool(self._ramp_ids) and self._ramp_ids <= self._merged | self._failed
+
     def metrics(self) -> dict:
         merged, failed = len(self._merged), len(self._failed)
+        pending = len(self._ramp_departed - self._merged - self._failed)
         points = list(self._merge_points.values())
         return {
             "ramp_vehicles": len(self._ramp_departed),
             "merges_completed": merged,
             "merges_failed": failed,
+            "merges_pending": pending,  # still on the ramp or the acceleration lane at the end
             "merge_success_rate": round(merged / (merged + failed), 3) if merged + failed else None,
+            "merge_completion_rate": round(merged / len(self._ramp_departed), 3) if self._ramp_departed else None,
             "forced_stops_on_accel_lane": len(self._stopped),
             "mean_merge_position_m": round(sum(points) / len(points), 1) if points else None,
         }
