@@ -14,8 +14,8 @@ stages:
       size: 1698
     - path: src/agents
       hash: md5
-      md5: 1f40d2e4b372c3476f0662deaf05ae5e.dir
-      size: 195271
+      md5: 63c0c38680737a1fd488fd4af9db2aed.dir
+      size: 221642
       nfiles: 18
     - path: src/dataset/generation.py
       hash: md5
@@ -23,8 +23,8 @@ stages:
       size: 6378
     - path: src/simulation
       hash: md5
-      md5: 94b6a4ddc85fe2e9224589614eddaf94.dir
-      size: 211965
+      md5: 18e302cae4c6e2b67f6252219447b550.dir
+      size: 216076
       nfiles: 27
     params:
       configs/dataset.yaml:
@@ -48,16 +48,16 @@ stages:
     outs:
     - path: data/raw
       hash: md5
-      md5: cf96504c4b1ba69813c94835190fb487.dir
-      size: 2261799568
+      md5: 2619cdf47dec93834bb42653ac46cc63.dir
+      size: 2217762406
       nfiles: 2501
   build:
     cmd: python scripts/build_dataset.py
     deps:
     - path: data/raw
       hash: md5
-      md5: cf96504c4b1ba69813c94835190fb487.dir
-      size: 2261799568
+      md5: 2619cdf47dec93834bb42653ac46cc63.dir
+      size: 2217762406
       nfiles: 2501
     - path: scripts/build_dataset.py
       hash: md5
@@ -73,8 +73,8 @@ stages:
       size: 4598
     - path: src/dataset/formats.py
       hash: md5
-      md5: 5e016995f69356b0b97c03ed650f7bf5
-      size: 11234
+      md5: e5ec56fbb5af0ec93a106fefcfc0d1c2
+      size: 14248
     - path: src/dataset/io.py
       hash: md5
       md5: feac82d77c018f98a6d52f0767cc504a
@@ -100,8 +100,8 @@ stages:
     outs:
     - path: data/processed
       hash: md5
-      md5: 49ec494d625f4d84c31a64e1e60b5b8d.dir
-      size: 863952705
+      md5: 314310750332e5dae20c8aebb665375e.dir
+      size: 879024062
       nfiles: 7
     - path: data/splits
       hash: md5
@@ -117,13 +117,13 @@ stages:
       size: 2505
     - path: data/processed
       hash: md5
-      md5: b47b70b705e0d306d0fb2345a80cd817.dir
-      size: 864206691
+      md5: 314310750332e5dae20c8aebb665375e.dir
+      size: 879024062
       nfiles: 7
     - path: data/raw
       hash: md5
-      md5: cf96504c4b1ba69813c94835190fb487.dir
-      size: 2261799568
+      md5: 2619cdf47dec93834bb42653ac46cc63.dir
+      size: 2217762406
       nfiles: 2501
     - path: scripts/validate_dataset.py
       hash: md5
@@ -140,36 +140,36 @@ stages:
     outs:
     - path: reports/quality/checks.json
       hash: md5
-      md5: 82a4f5b35ae8401b08ea0ace59825280
-      size: 5279
+      md5: 2402b5e3ab74ddee8cef5710b025adb8
+      size: 5282
     - path: reports/quality/figures
       hash: md5
-      md5: 5d0c7b8b2b0a5a31331946efd4076a96.dir
-      size: 246104
+      md5: 230368e3181a9904b86cd9d598b7d4d3.dir
+      size: 245497
       nfiles: 5
     - path: reports/quality/metrics.json
       hash: md5
-      md5: 908c94c69ded0d056ca9c468da28c3d2
-      size: 23464
+      md5: 11c3fda69822affc2aef0d6706784dfb
+      size: 23849
     - path: reports/quality/report.md
       hash: md5
-      md5: 0c5ff540478d402d5a8cbbe012ad47ee
-      size: 8647
+      md5: c725dd8a3e55edf0b32fe3174dadb053
+      size: 8793
   train:
     cmd: python scripts/train_sft.py
     deps:
     - path: data/processed/instruct/train.jsonl
       hash: md5
-      md5: a66c19b6d8bed3830754d86a0c708ab0
-      size: 143254754
+      md5: 820fec67d06b71a65f08151eca567e62
+      size: 135605469
     - path: scripts/train_sft.py
       hash: md5
       md5: 2b62773612a19bfbe3572bfdd0bb2d29
       size: 2453
     - path: src/training/config.py
       hash: md5
-      md5: 511ca07f386d4ac9db6e342ff19ae9d6
-      size: 3381
+      md5: 71e8c13008e9b9d7ac81b1ee0f52b4ee
+      size: 3585
     - path: src/training/data.py
       hash: md5
       md5: cc33ce3244b2b6702d35ffe4de92a6c7
@@ -202,8 +202,8 @@ stages:
     outs:
     - path: models/round_00
       hash: md5
-      md5: ce008920e61c1296a934197267ee23b7.dir
-      size: 46689647
+      md5: eb09352a155307e2031406a0e5f5952e.dir
+      size: 46689625
       nfiles: 8
   self_improve:
     cmd: python scripts/self_improve.py

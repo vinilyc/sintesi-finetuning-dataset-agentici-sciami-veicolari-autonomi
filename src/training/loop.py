@@ -8,8 +8,10 @@ Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
    the states where a rejected candidate goes wrong (e.g. stuck on the acceleration
    lane) are exactly the ones the next fine-tuning needs, and the incumbent rarely visits them;
 2. **verification and selection**: every visited state carries the expert label
-   (computed on the state the *model* produced) and the simulated outcome.  Kept:
-   the states where the model disagreed or needed an intervention, the states
+   (computed on the state the *model* produced) and the simulated outcome.  Optionally
+   (``loop.counterfactual``) the contested states are evaluated in simulation and relabeled
+   where an alternative decision is more fluid and not less safe (``counterfactual.py``).  Kept:
+   the states where the model disagreed or needed an intervention, the relabeled ones, the states
    preceding an agent collision (repeated), a small share of the agreeing ones;
 3. **fine-tuning**: from the incumbent adapter, on the selected samples of all
    rounds so far (dataset aggregation) plus a replay of the original train split;
@@ -30,7 +32,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from src.agents.schema import DecisionStep
 from src.dataset.formats import to_sample
+from src.training import counterfactual
 from src.training.config import TrainingConfig
 from src.training.data import read_jsonl, subsample, write_jsonl
 from src.training.evaluation import (
@@ -53,10 +57,16 @@ DAGGER_ROLLOUTS = "dagger_rollouts"  # episodes driven by the incumbent to colle
 
 # -- selection ---------------------------------------------------------------- #
 
-def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random.Random) -> tuple[list[dict], dict]:
-    """Training samples (expert labels) from the states visited by the model in the rollouts."""
+def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random.Random,
+           relabels: dict[tuple[str, str, int], DecisionStep] | None = None) -> tuple[list[dict], dict]:
+    """Training samples from the states visited by the model in the rollouts.
+
+    The label is the expert's, or the counterfactual one where the simulation found a better
+    decision (``relabels``, keyed by episode, agent and step).
+    """
     sel = cfg.loop.selection
-    samples, counts = [], {"failure": 0, "disagree": 0, "agree": 0, "agree_skipped": 0}
+    relabels = relabels or {}
+    samples, counts = [], {"failure": 0, "counterfactual": 0, "disagree": 0, "agree": 0, "agree_skipped": 0}
     for path in episode_paths(rollout_dir):
         episode, rows = episode_rows(path, sel.speed_tolerance)
         crashes: dict[str, list[float]] = {}
@@ -67,8 +77,11 @@ def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random
             if step is None:
                 continue
             failure = any(t - sel.failure_window <= record.time <= t for t in crashes.get(record.agent.id, []))
+            relabeled = relabels.get((record.episode_id, record.agent.id, record.step))
             if failure:
                 kind, repeat = "failure", sel.failure_repeat
+            elif relabeled is not None:
+                kind, repeat, record = "counterfactual", cfg.loop.counterfactual.repeat, relabeled
             elif not agreement["agrees"] or step.intervention is not None:
                 kind, repeat = "disagree", 1
             elif rng.random() < sel.keep_agreeing:
@@ -132,6 +145,15 @@ def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConf
         return False, f"agent collisions {c['agent_collisions']} > {i['agent_collisions']}"
     if c.get("task_failures", 0) > i.get("task_failures", 0) + g.max_task_failure_increase:
         return False, f"task failures {c['task_failures']} > {i.get('task_failures', 0)}"
+    if g.criterion == "time_loss":
+        if c["agreement"] is None or c["agreement"] < g.min_agreement:
+            return False, f"agreement {c['agreement']} below {g.min_agreement}"
+        if c.get("time_loss_s") is None or i.get("time_loss_s") is None:
+            return False, "time loss not measured on the benchmark"
+        if c["time_loss_s"] >= i["time_loss_s"] - g.min_time_loss_gain:
+            return False, f"time loss {c['time_loss_s']} s does not improve on {i['time_loss_s']} s"
+        return True, (f"time loss {i['time_loss_s']} -> {c['time_loss_s']} s, agreement {c['agreement']}, "
+                      f"agent collisions {i['agent_collisions']} -> {c['agent_collisions']}")
     if c["score"] is None or c["score"] <= i["score"] + g.min_score_gain:
         return False, f"score {c['score']} does not improve on {i['score']}"
     return True, f"score {i['score']} -> {c['score']}, agent collisions {i['agent_collisions']} -> {c['agent_collisions']}"
@@ -163,14 +185,14 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
     root.mkdir(parents=True, exist_ok=True)
     state = _load_state(root)
     if not state["rounds"]:
-        adapter = PROJECT_ROOT / cfg.sft.out / ADAPTER
+        adapter = PROJECT_ROOT / (cfg.loop.init_adapter or Path(cfg.sft.out) / ADAPTER)
         if not adapter.exists():
             raise FileNotFoundError(f"round 0 adapter not found: {adapter} (run scripts/train_sft.py first)")
         expert = benchmark(cfg, None, root / "expert", progress)
         result = benchmark(cfg, adapter, root / "round_00", progress)
         state = {"expert": _summary(expert), "incumbent": 0, "rounds": [
             {"round": 0, "adapter": str(adapter), "benchmark": _summary(result), "promoted": True,
-             "reason": "fine-tuned on the Phase 2 dataset"}]}
+             "reason": "initial adapter" if cfg.loop.init_adapter else "fine-tuned on the Phase 2 dataset"}]}
         _save_state(root, state)
         progress(f"round 0: score {state['rounds'][0]['benchmark']['score']}")
 
@@ -193,8 +215,16 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         run_rollouts(specs, rdir / DAGGER_ROLLOUTS, ro.duration, make_controller, collector["adapter"], progress,
                      cfg.inference.workers)
 
-        # 2. selection + aggregation with the previous rounds and replay of the original data
-        selected, counts = select(rdir / DAGGER_ROLLOUTS, cfg, r, rng)
+        # 2. counterfactual relabeling (optional), selection, aggregation with the previous rounds
+        #    and replay of the original data
+        relabels, cf_summary = {}, None
+        if cfg.loop.counterfactual.enabled:
+            entries = counterfactual.run(rdir / DAGGER_ROLLOUTS, rdir / counterfactual.RESULTS_FILE,
+                                         cfg.loop.counterfactual, cfg.model.format, cfg.inference.shield,
+                                         cfg.loop.selection.speed_tolerance, seed=r, progress=progress)
+            relabels, cf_summary = counterfactual.relabeled(entries), counterfactual.summary(entries)
+            progress(f"round {r}: counterfactual {cf_summary}")
+        selected, counts = select(rdir / DAGGER_ROLLOUTS, cfg, r, rng, relabels)
         write_jsonl(rdir / SELECTED_FILE, selected)
         aggregated = [s for k in range(1, r + 1) for s in read_jsonl(root / f"round_{k:02d}" / SELECTED_FILE)]
         train = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "train.jsonl"
@@ -211,7 +241,7 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         promoted, reason = gate(result, inc_bench, cfg)
         state["rounds"].append({"round": r, "adapter": str(rdir / ADAPTER), "parent": state["incumbent"],
                                 "collector": collector["round"],
-                                "selected": counts, "train_samples": len(dataset),
+                                "selected": counts, "counterfactual": cf_summary, "train_samples": len(dataset),
                                 "benchmark": _summary(result), "promoted": promoted, "reason": reason})
         if promoted:
             state["incumbent"] = r

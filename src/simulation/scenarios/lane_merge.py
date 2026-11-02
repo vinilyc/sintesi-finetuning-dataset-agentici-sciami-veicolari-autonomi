@@ -23,6 +23,7 @@ from src.simulation.scenarios.base import Sampled, Scenario, SimContext, sample
 from src.simulation.sumo_env import SumoEnv
 
 SEGMENTS = ("main_in", "ramp", "accel", "main_out")
+STOPPED_SPEED = 1.0  # [m/s] below this a vehicle counts as stopped in the traffic-flow metrics
 
 
 class LaneMergeParams(BaseModel):
@@ -84,6 +85,9 @@ class LaneMergeScenario(Scenario):
         self._failed: set[str] = set()
         self._stopped: set[str] = set()
         self._merge_points: dict[str, float] = {}
+        # traffic flow over every vehicle (legacy ones included):
+        # [vehicle-seconds, metres, stopped seconds, time loss seconds]
+        self._flow = {"all": [0.0, 0.0, 0.0, 0.0], "mainline": [0.0, 0.0, 0.0, 0.0]}
 
     # -- build ------------------------------------------------------------ #
 
@@ -160,7 +164,7 @@ class LaneMergeScenario(Scenario):
 
     def road_context(self, env: SumoEnv, vid: str) -> RoadContext:
         s = env.states[vid]
-        internal = s.road.startswith(":")
+        internal = not s.road or s.road.startswith(":")  # junction, or off the network while teleporting
         segment = self._segment.get(vid, "main_in") if internal else s.road
         self._segment[vid] = segment
         if vid not in self._routes:
@@ -175,7 +179,7 @@ class LaneMergeScenario(Scenario):
             d_end = env.lane_length(s.lane) - s.lane_pos
         return RoadContext(
             num_lanes=1 if internal else env.edge_lanes(s.road),
-            speed_limit=env.lane_speed(s.lane),
+            speed_limit=env.lane_speed(s.lane or f"{segment}_0"),
             distance_to_lane_end=None if d_end is None else round(d_end, 2),
             route_remaining=remaining,
             extras={"segment": segment, "on_acceleration_lane": s.road == "accel" and s.lane_index == 0},
@@ -191,6 +195,17 @@ class LaneMergeScenario(Scenario):
         for vid in env.teleported + [v for pair in env.collisions for v in pair]:
             if vid in self._ramp_departed and vid not in self._merged:
                 self._failed.add(vid)
+        dt = self.config.simulation.step_length
+        for vid, s in env.states.items():
+            groups = ("all",) if "_ramp_" in vid or "truck" in vid else ("all", "mainline")
+            # time lost with respect to driving at the speed limit (as SUMO's timeLoss, without the speed factor)
+            loss = dt * max(0.0, 1.0 - s.speed / env.lane_speed(s.lane)) if s.lane else 0.0
+            for g in groups:
+                acc = self._flow[g]
+                acc[0] += dt
+                acc[1] += s.speed * dt
+                acc[2] += dt if s.speed < STOPPED_SPEED else 0.0
+                acc[3] += loss
         for vid in self._ramp_departed - self._merged - self._failed:
             s = env.states.get(vid)
             if s is None:
@@ -208,6 +223,7 @@ class LaneMergeScenario(Scenario):
         merged, failed = len(self._merged), len(self._failed)
         pending = len(self._ramp_departed - self._merged - self._failed)
         points = list(self._merge_points.values())
+        flow, main = self._flow["all"], self._flow["mainline"]
         return {
             "ramp_vehicles": len(self._ramp_departed),
             "merges_completed": merged,
@@ -217,4 +233,9 @@ class LaneMergeScenario(Scenario):
             "merge_completion_rate": round(merged / len(self._ramp_departed), 3) if self._ramp_departed else None,
             "forced_stops_on_accel_lane": len(self._stopped),
             "mean_merge_position_m": round(sum(points) / len(points), 1) if points else None,
+            # traffic fluidity (all vehicles, legacy included)
+            "mean_speed_ms": round(flow[1] / flow[0], 2) if flow[0] else None,
+            "mainline_mean_speed_ms": round(main[1] / main[0], 2) if main[0] else None,
+            "stopped_vehicle_time_s": round(flow[2], 1),
+            "time_loss_s": round(flow[3], 1),
         }

@@ -18,8 +18,9 @@ import re
 from typing import Any
 
 from src.agents.policies.common import safe_gap
+from src.agents.policies.merge import INTENT_TTL, merge_gap, merge_urgency
 from src.agents.schema import (LEADING_RELATIONS, AgentProfile, DecisionStep, Maneuver, NeighborObservation, Relation,
-                               V2VMessage)
+                               Topic, V2VMessage)
 
 FORMATS = ("instruct", "cot")
 
@@ -54,6 +55,7 @@ SCENARIO_CONTEXT = {
 # it (causal confusion) and, in closed loop, stays locked in its own last maneuver.
 HIDDEN_FACTS = frozenset({"last_maneuver"})
 
+_TARGET_LANE = (Relation.LEFT_LEAD, Relation.LEFT_FOLLOW)  # of a vehicle on the acceleration lane
 _REASONING_LINE = re.compile(r"^\[(\w+)\] (.+)$")
 _TAG = re.compile(r"<(reasoning|decision)>\s*(.*?)\s*</\1>", re.S)
 
@@ -66,30 +68,38 @@ def _compact(content: dict[str, Any]) -> str:
     return json.dumps(content, separators=(", ", ": "), sort_keys=True)
 
 
-def _safe_gap(n: NeighborObservation, speed: float, profile: AgentProfile) -> float | None:
+def _safe_gap(n: NeighborObservation, speed: float, profile: AgentProfile,
+              merge_urgency_: float | None = None) -> float | None:
     """Safe gap between ego and a vehicle of its own or an adjacent lane, for ego's profile.
 
     Derived from the perceived speeds like a safety-envelope layer (standstill gap + time headway +
     braking margin): without it a small model has to do this arithmetic in its head to follow a
-    leader or judge a merge gap, and misjudges it about half of the time.
+    leader or judge a merge gap, and misjudges it about half of the time.  On the acceleration lane
+    (``merge_urgency_`` given) the target-lane neighbours get the gap accepted for merging instead.
     """
     if n.gap is None or n.speed is None or n.relation == Relation.OTHER:
         return None
+    if merge_urgency_ is not None and n.relation in (Relation.LEFT_LEAD, Relation.LEFT_FOLLOW):
+        if n.relation == Relation.LEFT_LEAD:
+            return merge_gap(speed, n.speed, profile, merge_urgency_)
+        return merge_gap(n.speed, speed, profile, merge_urgency_)
     if n.relation in LEADING_RELATIONS:
         return safe_gap(speed, n.speed, profile)
     return safe_gap(n.speed, speed, profile)
 
 
-def _neighbor_line(n: NeighborObservation, speed: float, profile: AgentProfile) -> str:
+def _neighbor_line(n: NeighborObservation, speed: float, profile: AgentProfile,
+                   merge_urgency_: float | None = None) -> str:
     if n.gap is None:
         where = f"distance {_num(n.distance, ' m', 1)}"
     elif n.gap < 0:
         where = f"alongside (overlap {-n.gap:.1f} m)"
     else:
         where = f"gap {n.gap:.1f} m"
-    safe = _safe_gap(n, speed, profile)
+    safe = _safe_gap(n, speed, profile, merge_urgency_)
     if safe is not None:
-        where += f" (safe {safe:.1f} m)"
+        where += f" ({'safe to merge' if merge_urgency_ is not None and n.relation in _TARGET_LANE else 'safe'} " \
+                 f"{safe:.1f} m)"
     parts = [f"- {n.id} [{n.relation.value}] {where}", f"speed {_num(n.speed, ' m/s')}",
              f"closing {_num(n.closing_speed, ' m/s')}"]
     if n.ttc is not None:
@@ -125,12 +135,45 @@ def render_prompt(r: DecisionStep) -> str:
     if road.extras:
         lines.append("Context: " + ", ".join(f"{k}={_extra(v)}" for k, v in sorted(road.extras.items())))
     lines.append("Sensors:" if p.neighbors else "Sensors: no vehicle detected")
-    lines += [_neighbor_line(n, e.speed, prof) for n in p.neighbors]
+    urgency = merge_urgency(road.distance_to_lane_end or 0.0) if road.extras.get("on_acceleration_lane") else None
+    lines += [_neighbor_line(n, e.speed, prof, urgency) for n in p.neighbors]
+    lines += _merger_lines(r)
     lines.append("V2V inbox:" if p.inbox else "V2V inbox: empty")
     lines += [_message_line(m, a.id) for m in p.inbox]
     if r.belief is not None:
         lines += _memory_lines(r)
     return "\n".join(lines)
+
+
+def _merger_lines(r: DecisionStep) -> list[str]:
+    """Merging vehicles known from their V2V merge beacons, projected onto ego's longitudinal axis.
+
+    The latest beacon of each sender received within ``INTENT_TTL`` (inbox and memory, as the expert
+    sees it), its position extrapolated to now with the announced speed: the same fusion the expert
+    does before following a merger as a virtual leader or stopping behind a stuck one.  Without it a
+    small model has to subtract positions and timestamps in its head and cannot tell whether a merger
+    is ahead of it or alongside.
+    """
+    e = r.perception.ego
+    msgs = list(r.perception.inbox) + (list(r.belief.remembered) if r.belief is not None else [])
+    latest: dict[str, V2VMessage] = {}
+    for m in msgs:
+        c = m.content
+        if m.topic != Topic.STATE or c.get("intent") != "merge" or m.sender == r.agent.id                 or c.get("x") is None or c.get("speed") is None or r.time - m.timestamp > INTENT_TTL:
+            continue
+        if m.sender not in latest or m.timestamp > latest[m.sender].timestamp:
+            latest[m.sender] = m
+    if not latest:
+        return []
+    lines = ["Merging vehicles (V2V beacons, position projected to now):"]
+    for sender, m in sorted(latest.items()):
+        c = m.content
+        gap = c["x"] + c["speed"] * (r.time - m.timestamp) - e.x - e.length
+        where = (f"{gap:.1f} m ahead of me (safe {safe_gap(e.speed, c['speed'], r.agent.profile):.1f} m)" if gap > 0
+                 else f"{-gap:.1f} m behind my front")
+        lines.append(f"- {sender} on {c.get('segment')}: {where}, speed {c['speed']:.2f} m/s, "
+                     f"distance to lane end {_num(c.get('distance_to_lane_end'), ' m', 1)}")
+    return lines
 
 
 def _ago(r: DecisionStep, t: float) -> str:

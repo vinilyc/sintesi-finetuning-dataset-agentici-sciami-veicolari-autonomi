@@ -70,6 +70,14 @@ def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
 
+def _num(x: float | None) -> str:
+    return "n/a" if x is None else f"{x:.1f}"
+
+
+def _relabeled(cf: dict[str, Any] | None) -> str:
+    return "—" if not cf else f"{cf['relabeled']}/{cf['states']}"
+
+
 def render_markdown(state: dict[str, Any], benchmarks: list[dict[str, Any]], expert: dict[str, Any]) -> str:
     inc = state["incumbent"]
     lines = [
@@ -82,9 +90,10 @@ def render_markdown(state: dict[str, Any], benchmarks: list[dict[str, Any]], exp
         "",
         "## Round",
         "",
-        "| Round | Score | Accordo (manovra) | Accordo completo | Valide | Interventi shield | Collisioni agenti | "
-        "Accuratezza open loop | Campioni di training | Esito |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Round | Score | Accordo (manovra) | Accordo completo | Tempo perso (s/episodio) | Valide | "
+        "Interventi shield | Collisioni agenti | Accuratezza open loop | Rietichettati (controfattuale) | "
+        "Campioni di training | Esito |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r, bench in zip(state["rounds"], benchmarks):
         b = r["benchmark"]
@@ -92,8 +101,10 @@ def render_markdown(state: dict[str, Any], benchmarks: list[dict[str, Any]], exp
         ol = b.get("open_loop", {})
         lines.append(
             f"| {r['round']} | {_pct(b['score'])} | {_pct(b['maneuver_agreement'])} | {_pct(b['agreement'])} | "
-            f"{_pct(b['valid_rate'])} | {_pct(sum(safety) / len(safety) if safety else None)} | "
-            f"{b['agent_collisions']} | {_pct(ol.get('maneuver_accuracy'))} | {r.get('train_samples', '—')} | "
+            f"{_num(b.get('time_loss_s'))} | {_pct(b['valid_rate'])} | "
+            f"{_pct(sum(safety) / len(safety) if safety else None)} | {b['agent_collisions']} | "
+            f"{_pct(ol.get('maneuver_accuracy'))} | {_relabeled(r.get('counterfactual'))} | "
+            f"{r.get('train_samples', '—')} | "
             f"{'promosso' if r['promoted'] else 'respinto'}: {r['reason']} |")
     lines += ["", "![Round](figures/rounds.png)", "", "## Per scenario (incumbent)", "",
               "| Scenario | Decisioni | Score | Accordo | Accordo messaggi | Interventi (invalid / safety) | "

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -46,6 +47,10 @@ class InferenceSettings(_Config):
     cache_len: int = Field(4096, gt=0)
     shield: bool = True
     workers: int = Field(1, gt=0)   # closed-loop episodes in parallel, one model copy each (machine-dependent)
+    # Cap of the PyTorch allocator per process, as a share of the GPU memory (machine-dependent).  On Windows the
+    # driver spills to system RAM instead of failing an allocation, so without a cap the cached blocks of prompts
+    # of varying length are never released and the process ends up out of (virtual) memory.
+    gpu_memory_fraction: float | None = Field(None, gt=0, le=1)
 
 
 class EpisodeSet(_Config):
@@ -88,18 +93,45 @@ class FinetuneSettings(_Config):
 
 
 class GateSettings(_Config):
+    """Promotion of a candidate over the incumbent on the benchmark.
+
+    ``criterion: score`` asks for a higher score (agreement with the expert); ``time_loss`` for a
+    lower traffic time loss with the agreement kept above ``min_agreement``: with counterfactual
+    labels the model is meant to beat the expert, which the agreement alone would penalise.
+    """
+
+    criterion: Literal["score", "time_loss"] = "score"
     max_collision_increase: int = Field(0, ge=0)
     max_task_failure_increase: int = Field(0, ge=0)  # e.g. ramp vehicles that never merged
     min_score_gain: float = 0.0
+    min_time_loss_gain: float = Field(0.0, ge=0)  # [s per episode] with criterion time_loss
+    min_agreement: float = Field(0.9, ge=0, le=1)  # with criterion time_loss
+
+
+class CounterfactualSettings(_Config):
+    """Counterfactual relabeling of the rollout states (``src/training/counterfactual.py``)."""
+
+    enabled: bool = False
+    horizon: float = Field(20.0, gt=0)       # [s] simulated after the decision under test
+    hold: int = Field(2, ge=1)               # decisions for which the candidate is executed
+    speed_deltas: list[float] = [-3.0, 3.0]  # [m/s] variants of the expert's target speed
+    max_candidates: int = Field(6, ge=2)
+    max_states_per_episode: int = Field(40, ge=0)  # interaction states first (see branch_states)
+    margin_abs: float = Field(0.5, ge=0)     # [s] time-loss gain required to relabel...
+    margin_rel: float = Field(0.02, ge=0)    # ...and as a share of the expert's time loss
+    repeat: int = Field(1, ge=1)             # copies of a relabeled sample in the round dataset
+    workers: int = Field(4, gt=0)            # episodes evaluated in parallel (CPU: one SUMO per fork)
 
 
 class LoopSettings(_Config):
     root: str = "runs/self_improve"
+    init_adapter: str | None = None  # round 0 of the loop (default: the SFT adapter, sft.out)
     rounds: int = Field(3, ge=0)
     rollout: RolloutSettings = RolloutSettings()
     selection: SelectionSettings = SelectionSettings()
     finetune: FinetuneSettings = FinetuneSettings()
     gate: GateSettings = GateSettings()
+    counterfactual: CounterfactualSettings = CounterfactualSettings()
 
 
 class TrainingConfig(_Config):

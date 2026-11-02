@@ -1,0 +1,74 @@
+# Phase 3 - lane-merge self-improvement beyond the expert: counterfactual relabeling of the rollout
+# states (src/training/counterfactual.py) and a gate on the traffic time loss instead of the agreement
+# with the expert.  Starts from the incumbent of the lane-merge loop (dataset 1.5.0, round 5).
+# Run: python scripts/self_improve.py --config configs/training_lane_merge_cf.yaml
+version: 1.0.0
+
+model:
+  base: Qwen/Qwen2.5-0.5B-Instruct
+  format: instruct            # target format of data/processed (instruct = decision JSON only, fast in closed loop)
+  max_length: 3072            # prompt + answer tokens; longer samples are dropped, never truncated
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+  data: data/processed
+  out: models/round_00
+  epochs: 1
+  max_samples: 16000          # seeded subsample of the train split (null = all 41k: ~3.5 h on an RTX 3070)
+  learning_rate: 2.0e-4
+  batch_size: 4
+  grad_accum: 4
+  warmup_ratio: 0.03
+  seed: 42
+
+inference:
+  max_new_tokens: 192         # longest answer of the dataset: ~180 tokens
+  max_batch: 16               # agents decided in one forward pass (larger instants are split)
+  cache_len: 4096              # prompt + answer; congested intersections reach ~3.5k tokens (inbox + memory)
+  shield: true                # rule-based safety layer: overrides the model only in critical situations
+
+benchmark:                    # fixed closed-loop episodes, never used for training (gate of every round)
+  duration: 180.0            # cap: an episode ends when every ramp vehicle has merged (traffic arrives for 90 s)
+  open_loop_samples: 600      # samples of the test split scored without simulation
+  scenarios:                  # nominal episodes first, then random edge-case combinations
+    lane_merge: {seed_start: 9100, nominal: 4, random: 8}   # 12 episodes: KPIs are noisier than the agreement
+
+loop:                         # self-improvement rounds 1..rounds
+  root: runs/self_improve_lane_merge_cf
+  init_adapter: runs/self_improve_lane_merge/round_05/adapter
+  rounds: 5
+  rollout:
+    duration: 180.0          # cap, as in the benchmark
+    episodes_per_scenario: 9
+    seed_start: 6000          # round r uses seeds seed_start + 100 r + i (not those of the previous loop)
+    nominal_share: 0.2        # the other episodes force one edge case, drawn by failure rate (curriculum)
+  selection:
+    keep_agreeing: 0.1        # share of states where the model already agrees with the expert
+    speed_tolerance: 1.0      # [m/s] target-speed error still counted as agreement
+    failure_window: 3.0       # [s] decisions before an agent collision are failure states
+    failure_repeat: 3         # failure states are repeated (oversampled) in the round dataset
+  finetune:
+    epochs: 1
+    learning_rate: 1.0e-4
+    replay_samples: 4000      # samples of the original train split mixed in every round (no forgetting)
+  gate:
+    criterion: time_loss      # the benchmark time loss must drop (the agreement would penalise beating the expert)
+    min_time_loss_gain: 0.0   # [s per episode]
+    min_agreement: 0.90       # the model must still follow the protocol of the expert (maneuvers and V2V)
+    max_collision_increase: 0 # benchmark agent collisions may not grow
+    max_task_failure_increase: 0  # nor agents that do not complete their task (e.g. ramp vehicles never merged)
+  counterfactual:
+    enabled: true
+    horizon: 20.0             # [s] simulated after the decision under test, all agents on the expert policy
+    hold: 2                   # decisions for which the alternative is executed
+    speed_deltas: [-3.0, 3.0] # [m/s] variants of the expert's target speed
+    max_states_per_episode: 40  # interaction states first (merging, making room, stops, slow vehicles)
+    margin_abs: 0.5           # [s] time-loss gain required to relabel...
+    margin_rel: 0.02          # ...and as a share of the expert's time loss
+    repeat: 3                 # relabeled states are few (~10% of the evaluated ones): oversampled
+    workers: 6                # CPU processes (each runs SUMO forks)

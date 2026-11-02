@@ -11,7 +11,8 @@ import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
 
 from src.agents.policies import MergeAgent
-from src.agents.policies.common import MAX_DECEL
+from src.agents.policies.merge import merge_gap, merge_urgency
+from src.agents.policies.common import MAX_DECEL, safe_gap
 from src.agents.schema import DecisionStep, Maneuver, Performative, Relation, RiskLevel, Role, Topic
 from src.dataset.formats import decision_payload, render_prompt
 from src.training.config import load_training_config
@@ -75,7 +76,7 @@ def test_decoder_skips_prompts_that_do_not_fit(tiny_model):
 def _merge_record(rng, inbox=()) -> tuple[MergeAgent, DecisionStep]:
     agent = MergeAgent(descriptor("ramp_0", Role.MERGING), rng)
     p = perception(ego_state(speed=15.0, edge="accel"), [neighbor("main_1", Relation.LEFT_FOLLOW, 4.0, 25.0, 15.0)],
-                   inbox, num_lanes=3, speed_limit=27.8, distance_to_lane_end=30.0,
+                   inbox, num_lanes=3, speed_limit=27.8, distance_to_lane_end=20.0,
                    extras={"segment": "accel", "on_acceleration_lane": True})
     reasoning, action = agent.step(p)
     record = DecisionStep(episode_id="e", scenario="lane_merge", step=100, time=10.0, agent=agent.descriptor,
@@ -192,7 +193,7 @@ def test_belief_records_requests_replies_and_policy_state(rng):
     reply = message("main_1", Performative.REJECT, Topic.MERGE_GAP, {"reason": "x"}, receiver="ramp_0",
                     in_reply_to=request.msg_id, t=10.4, msg_id="main_1#3")
     p = perception(ego_state(speed=14.0, edge="accel"), [], [reply], now=10.5, num_lanes=3, speed_limit=27.8,
-                   distance_to_lane_end=25.0, extras={"segment": "accel", "on_acceleration_lane": True})
+                   distance_to_lane_end=15.0, extras={"segment": "accel", "on_acceleration_lane": True})
     agent.step(p)
     b = agent.belief
     assert [m.msg_id for m in b.my_requests] == [request.msg_id] and b.replies[0].msg_id == "main_1#3"
@@ -205,15 +206,36 @@ def test_belief_records_requests_replies_and_policy_state(rng):
 
 
 def test_prompt_gives_the_safe_gap_of_lane_neighbors(rng):
-    """Leader: ego follows it; follower in the target lane: it follows ego (as the merge expert checks)."""
+    """Leader: ego follows it; follower in the target lane: it follows ego (as the merge expert checks).
+
+    On the acceleration lane the target-lane neighbours get the (shorter) gap the merger accepts."""
     agent, record = _merge_record(rng)  # ego 15 m/s on the acceleration lane, main_1 left follower at 25 m/s
     prof = agent.profile
-    follow = prof.min_gap + prof.time_headway * 25.0 + (25.0**2 - 15.0**2) / (2 * MAX_DECEL)
-    assert f"main_1 [left_follow] gap 4.0 m (safe {follow:.1f} m)" in render_prompt(record)
+    follow = merge_gap(25.0, 15.0, prof, merge_urgency(20.0))
+    assert follow < prof.min_gap + prof.time_headway * 25.0 + (25.0**2 - 15.0**2) / (2 * MAX_DECEL)
+    assert f"main_1 [left_follow] gap 4.0 m (safe to merge {follow:.1f} m)" in render_prompt(record)
     lead = neighbor("main_2", Relation.LEAD, 30.0, 10.0, 15.0)
     p = record.perception.model_copy(update={"neighbors": [lead]})
     lead_gap = prof.min_gap + prof.time_headway * 15.0 + (15.0**2 - 10.0**2) / (2 * MAX_DECEL)
     assert f"gap 30.0 m (safe {lead_gap:.1f} m)" in render_prompt(record.model_copy(update={"perception": p}))
+
+
+def test_prompt_projects_merge_beacons_onto_ego_lane(rng):
+    """A beacon 0.5 s old is extrapolated with its speed, as the expert does before following the merger."""
+    agent = MergeAgent(descriptor("main_0", Role.MAINLINE), rng)
+    beacon = message("ramp_0", Performative.INFORM, Topic.STATE, t=9.5, content={
+        "intent": "merge", "segment": "accel", "distance_to_lane_end": 80.0, "speed": 20.0, "x": 130.0})
+    old = message("ramp_1", Performative.INFORM, Topic.STATE, t=7.0, msg_id="ramp_1#1", content={
+        "intent": "merge", "segment": "accel", "distance_to_lane_end": 10.0, "speed": 0.0, "x": 200.0})
+    p = perception(ego_state(speed=25.0, x=100.0, edge="accel", lane_index=1), [], [beacon, old], num_lanes=3,
+                   speed_limit=27.8, extras={"segment": "accel", "on_acceleration_lane": False})
+    reasoning, action = agent.step(p)
+    record = DecisionStep(episode_id="e", scenario="lane_merge", step=100, time=10.0, agent=agent.descriptor,
+                          perception=p, reasoning=reasoning, action=action, belief=agent.belief)
+    prompt = render_prompt(record)
+    safe = safe_gap(25.0, 20.0, agent.profile)
+    assert f"- ramp_0 on accel: 35.0 m ahead of me (safe {safe:.1f} m), speed 20.00 m/s" in prompt  # 130 + 10 - 105
+    assert "ramp_1 on" not in prompt  # older than the beacon TTL
 
 
 def test_retracted_messages_leave_the_belief(rng):

@@ -6,6 +6,7 @@ Examples:
     python scripts/self_improve.py
     python scripts/self_improve.py --rounds 1
     python scripts/self_improve.py --workers 3     # episodes in parallel (one model copy each on the GPU)
+    python scripts/self_improve.py --max-batch 8 --gpu-memory-fraction 0.8   # 8 GB GPU on Windows
 """
 
 from __future__ import annotations
@@ -27,6 +28,9 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "configs" / "training.yaml")
     parser.add_argument("--rounds", type=int, help="override loop.rounds")
     parser.add_argument("--workers", type=int, help="override inference.workers (results do not depend on it)")
+    parser.add_argument("--max-batch", type=int, help="override inference.max_batch (GPU memory of the decoder)")
+    parser.add_argument("--gpu-memory-fraction", type=float,
+                        help="override inference.gpu_memory_fraction (cap of the allocator per process)")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
@@ -34,6 +38,10 @@ def main() -> None:
         cfg.loop.rounds = args.rounds
     if args.workers is not None:
         cfg.inference.workers = args.workers
+    if args.max_batch is not None:
+        cfg.inference.max_batch = args.max_batch
+    if args.gpu_memory_fraction is not None:
+        cfg.inference.gpu_memory_fraction = args.gpu_memory_fraction
     state = loop.run(cfg, args.config, progress=lambda msg: print(msg, flush=True))
     for r in state["rounds"]:
         b = r["benchmark"]

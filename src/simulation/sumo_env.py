@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import os
+import random
 import shutil
+import struct
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -46,6 +50,7 @@ LANE_CHANGE_MODE_TRACI_ONLY = 512
 # SUMO caps every speed (TraCI setSpeed included) at lane limit x speedFactor; agents choose
 # their own speed, so their factor only has to leave room for targets slightly above the limit.
 AGENT_SPEED_FACTOR = 1.1
+LANE_CHANGE_DURATION = 3.0  # [s] a TraCI lane-change request stays in force
 # Maneuvers whose target speed is commanded at once (safety-relevant or already rate-limited);
 # the others reach their target with at most the agent's comfortable deceleration.
 IMMEDIATE_MANEUVERS = frozenset({Maneuver.EMERGENCY_BRAKE, Maneuver.STOP, Maneuver.YIELD, Maneuver.PROCEED,
@@ -113,6 +118,10 @@ class SumoEnv:
         self._lane_cache: dict[str, tuple[float, float]] = {}
         self._edge_lanes: dict[str, int] = {}
         self._braking: set[str] = set()
+        # TraCI commands still in force, re-issued after a state reload (SUMO does not save them)
+        self._speed_cmd: dict[str, float] = {}
+        self._lane_cmd: dict[str, tuple[int, float]] = {}  # vehicle -> (target lane, expiry time)
+        self.initial_state: Path | None = None  # start from a state saved by save_state (see fork)
 
     # -- lifecycle ---------------------------------------------------------- #
 
@@ -127,12 +136,16 @@ class SumoEnv:
             "--collision.check-junctions", "true",
             "--no-step-log", "true",
             "--no-warnings", "true",
+            # only used by save_state: exact positions/speeds and the RNG states, for bit-identical reloads
+            "--save-state.precision", "17",
+            "--save-state.rng", "true",
         ]
+        if self.initial_state is not None:
+            cmd += ["--load-state", str(self.initial_state)]
         if self.gui:
             cmd += ["--start", "--quit-on-end"]
         if self.cosim is None:
-            traci.start(cmd, label=self.label)
-            self.conn = traci.getConnection(self.label)
+            self._start_with_retries(cmd)
             return
         # Co-simulation: a second TraCI client (the CARLA bridge) steps SUMO together with us. SUMO
         # answers no client before all have connected, so the bridge is launched first.
@@ -140,6 +153,24 @@ class SumoEnv:
         traci.start(cmd + ["--num-clients", "2"], port=self.cosim.sumo_port, label=self.label)
         self.conn = traci.getConnection(self.label)
         self.conn.setOrder(1)
+
+    def _start_with_retries(self, cmd: list[str], attempts: int = 5) -> None:
+        """``traci.start`` on a free port.  Processes that start SUMO at the same time can pick the
+        same port: the loser's SUMO quits and its client talks to the other SUMO (a garbled answer,
+        not the ``TraCIException`` that traci retries on), so try again on another port."""
+        for attempt in range(attempts):
+            try:
+                traci.start(cmd, label=self.label)
+                self.conn = traci.getConnection(self.label)
+                return
+            except (traci.exceptions.TraCIException, traci.exceptions.FatalTraCIError, struct.error, OSError):
+                if attempt == attempts - 1:
+                    raise
+                try:  # a half-open connection stays registered under the label
+                    traci.getConnection(self.label).close(wait=False)
+                except Exception:  # noqa: BLE001 - not registered, or its socket is already broken
+                    pass
+                time.sleep(0.2 + random.random())
 
     def close(self) -> None:
         if self.conn is not None:
@@ -265,10 +296,56 @@ class SumoEnv:
         if speed >= 0 and comfort_decel is not None and action.maneuver not in IMMEDIATE_MANEUVERS:
             speed = max(speed, self.states[vid].speed - comfort_decel * interval)
         v.setSpeed(vid, speed)
+        self._speed_cmd[vid] = speed
         if action.lane_change:
             state = self.states[vid]
-            if state.road.startswith(":"):
+            if not state.road or state.road.startswith(":"):  # junction, or teleporting
                 return
             target = state.lane_index + action.lane_change
             if 0 <= target < self.edge_lanes(state.road):
-                v.changeLane(vid, target, 3.0)
+                v.changeLane(vid, target, LANE_CHANGE_DURATION)
+                self._lane_cmd[vid] = (target, self.time + LANE_CHANGE_DURATION)
+
+    # -- state save/reload (counterfactual branches) ------------------------ #
+
+    _CACHED = ("time", "info", "states", "departed", "arrived", "collisions", "teleported", "_braking",
+               "_speed_cmd", "_lane_cmd")
+
+    def save_state(self, path: Path) -> None:
+        self.conn.simulation.saveState(str(path))
+
+    def python_state(self) -> dict:
+        """The per-step caches of this wrapper (the vehicle snapshots are never mutated: shallow copies)."""
+        return {name: copy.copy(getattr(self, name)) for name in self._CACHED}
+
+    def fork(self, path: Path, cached: dict, agent_modes: dict[str, tuple[int, int]], label: str) -> SumoEnv:
+        """A new SUMO instance started from the state saved in ``path`` (with the caches of :meth:`python_state`).
+
+        Loading the state at startup restores the random number generators too (``loadState``
+        over TraCI does not), so a fork continues exactly as the original would.  SUMO does not
+        save the TraCI side: subscriptions, speed and lane-change modes and the speed/lane commands
+        in force are applied again.
+        """
+        env = SumoEnv(self.sumocfg, self.step_length, self.seed, self.time_to_teleport, False, label)
+        env.initial_state = Path(path)
+        env._lane_cache, env._edge_lanes = self._lane_cache, self._edge_lanes
+        env.start()
+        for name, value in cached.items():
+            setattr(env, name, copy.copy(value))
+        conn = env.conn
+        alive = set(conn.vehicle.getIDList())
+        # subscription order = order of the snapshots, which the sensor model iterates (noise draws)
+        for vid in [v for v in env.states if v in alive] + sorted(alive - set(env.states)):
+            conn.vehicle.subscribe(vid, _SUBSCRIPTION)
+        for vid, modes in agent_modes.items():
+            if vid in alive:
+                env.configure_vehicle(vid, *modes)
+        for vid in env._braking & alive:
+            conn.vehicle.setDecel(vid, env.info[vid].emergency_decel)
+        for vid, speed in env._speed_cmd.items():
+            if vid in alive:
+                conn.vehicle.setSpeed(vid, speed)
+        for vid, (target, until) in env._lane_cmd.items():
+            if vid in alive and until > env.time + 1e-9:
+                conn.vehicle.changeLane(vid, target, until - env.time)
+        return env

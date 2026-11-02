@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import random
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from src.agents.base import VehicleAgent
 from src.agents.schema import Action, DecisionStep, EpisodeMetadata, StepOutcome, V2VMessage
@@ -51,6 +52,238 @@ class _Pending:
     decision_time: float
 
 
+@dataclass
+class Checkpoint:
+    """Saved state of an :class:`Episode` between two simulation steps (see :meth:`Episode.checkpoint`)."""
+
+    sumo_state: Path
+    python: dict[str, Any]
+    n_records: int
+
+
+class Episode:
+    """One episode advanced a simulation step at a time; its state can be saved and forked.
+
+    ``advance`` runs one SUMO step and, every decision interval, one PRA iteration of every
+    agent (the ``controller``, if any, chooses the executed actions; it can be swapped between
+    steps).  ``checkpoint`` saves the whole state (SUMO included) and ``fork`` continues it elsewhere, so that
+    alternative futures can be simulated from the same instant (counterfactual branches,
+    see :meth:`fork`).
+    Output layout: ``<output_dir>/<scenario>/<episode_id>/``.
+    """
+
+    def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
+                 controller: DecisionController | None = None, cosim: CoSimulation | None = None,
+                 until_finished: bool = False) -> None:
+        self.scenario = sc = scenario
+        cfg = sc.config
+        self.sim = sim = cfg.simulation
+        self.until_finished = until_finished
+        self.controller = controller
+        self.episode_id = f"{sc.name}_seed{sc.seed:05d}"
+        self.episode_dir = Path(output_dir) / sc.name / self.episode_id
+        sumocfg = sc.build(self.episode_dir / "sumo")
+
+        rng = random.Random(f"{sc.seed}:runtime")
+        self.sensors = SensorModel(
+            sc.perception.sensing_range,
+            sc.perception.position_noise_std,
+            sc.perception.speed_noise_std,
+            sc.perception.dropout_prob,
+            sc.perception.max_neighbors,
+            rng,
+        )
+        com = sc.communication
+        self.channel = V2VChannel(com.range, com.packet_loss, com.latency_steps, rng)
+        self.env = SumoEnv(sumocfg, sim.step_length, sc.seed, sim.time_to_teleport, gui, label=self.episode_id,
+                           cosim=cosim)
+
+        self.decision_every = max(1, round(sim.decision_interval / sim.step_length))
+        self.outcome_every = max(1, round(sim.outcome_horizon / sim.step_length))
+        self.max_steps = round(sim.duration / sim.step_length)
+
+        self.agents: dict[str, VehicleAgent] = {}
+        self.inboxes: dict[str, list[V2VMessage]] = {}
+        self.records: list[DecisionStep] = []
+        self.pending: deque[_Pending] = deque()
+        self.collided_at: dict[str, float] = {}
+        self.stats = EpisodeStats()
+        self.ctx = SimContext(env=self.env, channel=self.channel, agents=self.agents, step=0, time=0.0)
+        self.step = 0
+        self.done = False
+        self.sumo_version = "unknown"
+
+    # -- lifecycle ---------------------------------------------------------- #
+
+    def start(self) -> None:
+        if self.controller:
+            self.controller.start(self.episode_id)
+        self.env.start()
+        self.sumo_version = self.env.sumo_version
+
+    def close(self) -> None:
+        self.env.close()
+
+    @property
+    def next_is_decision(self) -> bool:
+        """The next :meth:`advance` includes a decision of the agents."""
+        return (self.step + 1) % self.decision_every == 0
+
+    def advance(self) -> bool:
+        """One simulation step; False once the episode is over (then call :meth:`finish`)."""
+        if self.done:
+            return False
+        env, sc, ctx, sim = self.env, self.scenario, self.ctx, self.sim
+        self.step = step = self.step + 1
+        env.step()
+        ctx.step, ctx.time = step, env.time
+        self.stats.update(env.time, env.departed, env.arrived, env.collisions, env.teleported)
+        for a, b in env.collisions:
+            self.collided_at.setdefault(a, env.time)
+            self.collided_at.setdefault(b, env.time)
+
+        for vid in env.departed:
+            if sc.is_agent(vid):
+                self.agents[vid] = sc.create_agent(vid, env)
+                self.inboxes[vid] = []
+                self.stats.agents.add(vid)
+                env.configure_vehicle(vid, *sc.agent_modes(vid))
+            else:
+                sc.on_vehicle_departed(ctx, vid)
+        for vid in [v for v in self.agents if v not in env.states]:
+            self.agents.pop(vid)
+            self.inboxes.pop(vid)
+
+        sc.on_step(ctx)
+        positions = {vid: (env.states[vid].x, env.states[vid].y) for vid in self.agents}
+        for receiver, msgs in self.channel.deliver(step, positions).items():
+            self.inboxes[receiver].extend(msgs)
+
+        if step % self.decision_every == 0:
+            self._decide(positions)
+
+        while self.pending and self.pending[0].due_step <= step:
+            self._resolve(self.pending.popleft())
+        sc.collect(ctx)
+        if env.time >= sim.duration or step >= self.max_steps or (step > 10 and env.pending_vehicles() == 0):
+            self.done = True
+        elif self.until_finished and sc.finished(ctx):
+            self.done = True
+        return not self.done
+
+    def _decide(self, positions: dict[str, tuple[float, float]]) -> None:
+        env, sc, step = self.env, self.scenario, self.step
+        batch: list[tuple[VehicleAgent, DecisionStep]] = []
+        for vid in sorted(self.agents):
+            agent = self.agents[vid]
+            road = sc.road_context(env, vid)
+            perception = self.sensors.perceive(env, vid, road, self.inboxes[vid], env.time)
+            self.inboxes[vid] = []
+            reasoning, action = agent.step(perception)
+            batch.append((agent, DecisionStep(
+                episode_id=self.episode_id,
+                scenario=sc.name,
+                step=step,
+                time=round(env.time, 2),
+                agent=agent.descriptor.model_copy(deep=True),
+                perception=perception,
+                reasoning=reasoning,
+                action=action,
+                belief=agent.belief,
+            )))
+        # SUMO states are read once per step, so all agents can decide before any actuation.
+        executed = self.controller.decide(batch) if self.controller else [r.action for _, r in batch]
+        for (agent, record), action in zip(batch, executed):
+            vid = agent.id
+            env.apply(vid, action, agent.profile.comfort_decel, self.sim.decision_interval)
+            for msg in action.messages:
+                self.channel.send(msg, step, positions[vid])
+            self.records.append(record)
+            self.pending.append(_Pending(step + self.outcome_every, len(self.records) - 1, vid,
+                                         record.perception.ego.edge_id, record.perception.ego.lane_index,
+                                         env.time))
+
+    def _resolve(self, p: _Pending) -> None:
+        state = self.env.states.get(p.vehicle)
+        hit = self.collided_at.get(p.vehicle)
+        self.records[p.record].outcome = StepOutcome(
+            horizon=self.sim.outcome_horizon,
+            speed=None if state is None else round(state.speed, 2),
+            lane_changed=state is not None and state.road == p.edge and state.lane_index != p.lane_index,
+            collided=hit is not None and hit >= p.decision_time,
+            left_simulation=state is None,
+        )
+
+    def finish(self, write: bool = True) -> EpisodeResult | None:
+        """Resolve the pending outcomes, close SUMO and (with ``write``) save traces and metadata."""
+        while self.pending:
+            self._resolve(self.pending.popleft())
+        sim_time = self.env.time
+        self.close()
+        if not write:
+            return None
+        sc = self.scenario
+        summary = self.stats.summary(self.records, self.channel.stats, sim_time)
+        summary["scenario"] = sc.metrics()
+        summary["events"] = self.ctx.events
+        metadata = EpisodeMetadata(
+            episode_id=self.episode_id,
+            scenario=sc.name,
+            seed=sc.seed,
+            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            sumo_version=self.sumo_version,
+            config=sc.config.model_dump(mode="json"),
+            variant=sc.variant,
+            n_agents=len(self.stats.agents),
+            n_decisions=len(self.records),
+            metrics=summary,
+        )
+        trace_path = self.episode_dir / "traces.jsonl"
+        with open(trace_path, "w", encoding="utf-8") as f:
+            for r in self.records:
+                f.write(r.model_dump_json() + "\n")
+        metadata_path = self.episode_dir / "metadata.json"
+        metadata_path.write_text(json.dumps(metadata.model_dump(mode="json"), indent=2), encoding="utf-8")
+        if self.controller:
+            self.controller.finish(self.episode_dir)
+        return EpisodeResult(metadata, trace_path, metadata_path)
+
+    # -- branching ---------------------------------------------------------- #
+
+    _STATE = ("agents", "inboxes", "pending", "collided_at", "stats", "ctx", "channel", "sensors", "scenario",
+              "step", "done")
+
+    def checkpoint(self, path: Path) -> Checkpoint:
+        """Save the state between two steps: SUMO to ``path``, the Python side in memory.
+
+        The records are append-only except for the outcomes of the pending ones, so only
+        their number is kept (a fork copies those records and clears their outcomes).
+        """
+        self.env.save_state(Path(path))
+        memo = {id(self.env): self.env}
+        python = copy.deepcopy({name: getattr(self, name) for name in self._STATE}, memo)
+        python["env"] = self.env.python_state()
+        return Checkpoint(Path(path), python, len(self.records))
+
+    def fork(self, cp: Checkpoint, label: str) -> Episode:
+        """A new episode continuing from ``cp`` in its own SUMO instance (this one is not touched).
+
+        Run with the same actions, a fork reproduces this episode exactly from the checkpoint
+        on; it starts without a controller (expert policies) and is never written to disk.
+        """
+        branch = copy.copy(self)
+        agent_modes = {vid: self.scenario.agent_modes(vid) for vid in cp.python["agents"]}
+        branch.env = self.env.fork(cp.sumo_state, cp.python["env"], agent_modes, label)
+        state = copy.deepcopy({k: v for k, v in cp.python.items() if k != "env"}, {id(self.env): branch.env})
+        for name, value in state.items():
+            setattr(branch, name, value)
+        branch.controller = None
+        branch.records = self.records[:cp.n_records]
+        for p in branch.pending:  # the outcomes resolved later belong to this episode, not to the fork
+            branch.records[p.record] = branch.records[p.record].model_copy(update={"outcome": None})
+        return branch
+
+
 class EpisodeRunner:
     """Runs one episode of a scenario and writes ``traces.jsonl`` + ``metadata.json``.
 
@@ -61,154 +294,16 @@ class EpisodeRunner:
     def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
                  controller: DecisionController | None = None, cosim: CoSimulation | None = None,
                  until_finished: bool = False) -> None:
-        self.scenario = scenario
-        self.until_finished = until_finished
-        self.output_dir = Path(output_dir)
-        self.gui = gui
-        self.controller = controller
-        self.cosim = cosim
-        self.episode_id = f"{scenario.name}_seed{scenario.seed:05d}"
+        self.episode = Episode(scenario, output_dir, gui, controller, cosim, until_finished)
+        self.episode_id = self.episode.episode_id
 
     def run(self) -> EpisodeResult:
-        sc, cfg = self.scenario, self.scenario.config
-        sim = cfg.simulation
-        episode_dir = self.output_dir / sc.name / self.episode_id
-        sumocfg = sc.build(episode_dir / "sumo")
-
-        rng = random.Random(f"{sc.seed}:runtime")
-        sensors = SensorModel(
-            sc.perception.sensing_range,
-            sc.perception.position_noise_std,
-            sc.perception.speed_noise_std,
-            sc.perception.dropout_prob,
-            sc.perception.max_neighbors,
-            rng,
-        )
-        com = sc.communication
-        channel = V2VChannel(com.range, com.packet_loss, com.latency_steps, rng)
-        env = SumoEnv(sumocfg, sim.step_length, sc.seed, sim.time_to_teleport, self.gui, label=self.episode_id,
-                      cosim=self.cosim)
-
-        decision_every = max(1, round(sim.decision_interval / sim.step_length))
-        outcome_every = max(1, round(sim.outcome_horizon / sim.step_length))
-        max_steps = round(sim.duration / sim.step_length)
-
-        agents: dict[str, VehicleAgent] = {}
-        inboxes: dict[str, list[V2VMessage]] = {}
-        records: list[DecisionStep] = []
-        pending: deque[_Pending] = deque()
-        collided_at: dict[str, float] = {}
-        stats = EpisodeStats()
-        ctx = SimContext(env=env, channel=channel, agents=agents, step=0, time=0.0)
-
-        if self.controller:
-            self.controller.start(self.episode_id)
-        env.start()
+        ep = self.episode
+        ep.start()
         try:
-            sumo_version = env.sumo_version
-            for step in range(1, max_steps + 1):
-                env.step()
-                ctx.step, ctx.time = step, env.time
-                stats.update(env.time, env.departed, env.arrived, env.collisions, env.teleported)
-                for a, b in env.collisions:
-                    collided_at.setdefault(a, env.time)
-                    collided_at.setdefault(b, env.time)
-
-                for vid in env.departed:
-                    if sc.is_agent(vid):
-                        agents[vid] = sc.create_agent(vid, env)
-                        inboxes[vid] = []
-                        stats.agents.add(vid)
-                        env.configure_vehicle(vid, *sc.agent_modes(vid))
-                    else:
-                        sc.on_vehicle_departed(ctx, vid)
-                for vid in [v for v in agents if v not in env.states]:
-                    agents.pop(vid)
-                    inboxes.pop(vid)
-
-                sc.on_step(ctx)
-                positions = {vid: (env.states[vid].x, env.states[vid].y) for vid in agents}
-                for receiver, msgs in channel.deliver(step, positions).items():
-                    inboxes[receiver].extend(msgs)
-
-                if step % decision_every == 0:
-                    batch: list[tuple[VehicleAgent, DecisionStep]] = []
-                    for vid in sorted(agents):
-                        agent = agents[vid]
-                        road = sc.road_context(env, vid)
-                        perception = sensors.perceive(env, vid, road, inboxes[vid], env.time)
-                        inboxes[vid] = []
-                        reasoning, action = agent.step(perception)
-                        batch.append((agent, DecisionStep(
-                            episode_id=self.episode_id,
-                            scenario=sc.name,
-                            step=step,
-                            time=round(env.time, 2),
-                            agent=agent.descriptor.model_copy(deep=True),
-                            perception=perception,
-                            reasoning=reasoning,
-                            action=action,
-                            belief=agent.belief,
-                        )))
-                    # SUMO states are read once per step, so all agents can decide before any actuation.
-                    executed = self.controller.decide(batch) if self.controller else [r.action for _, r in batch]
-                    for (agent, record), action in zip(batch, executed):
-                        vid = agent.id
-                        env.apply(vid, action, agent.profile.comfort_decel, sim.decision_interval)
-                        for msg in action.messages:
-                            channel.send(msg, step, positions[vid])
-                        records.append(record)
-                        pending.append(_Pending(step + outcome_every, len(records) - 1, vid,
-                                                record.perception.ego.edge_id, record.perception.ego.lane_index,
-                                                env.time))
-
-                while pending and pending[0].due_step <= step:
-                    self._resolve(pending.popleft(), records, env, collided_at, sim.outcome_horizon)
-                sc.collect(ctx)
-                if env.time >= sim.duration or (step > 10 and env.pending_vehicles() == 0):
-                    break
-                if self.until_finished and sc.finished(ctx):
-                    break
-            while pending:
-                self._resolve(pending.popleft(), records, env, collided_at, sim.outcome_horizon)
-            sim_time = env.time
-        finally:
-            env.close()
-
-        summary = stats.summary(records, channel.stats, sim_time)
-        summary["scenario"] = sc.metrics()
-        summary["events"] = ctx.events
-        metadata = EpisodeMetadata(
-            episode_id=self.episode_id,
-            scenario=sc.name,
-            seed=sc.seed,
-            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            sumo_version=sumo_version,
-            config=cfg.model_dump(mode="json"),
-            variant=sc.variant,
-            n_agents=len(stats.agents),
-            n_decisions=len(records),
-            metrics=summary,
-        )
-        trace_path = episode_dir / "traces.jsonl"
-        with open(trace_path, "w", encoding="utf-8") as f:
-            for r in records:
-                f.write(r.model_dump_json() + "\n")
-        metadata_path = episode_dir / "metadata.json"
-        metadata_path.write_text(json.dumps(metadata.model_dump(mode="json"), indent=2), encoding="utf-8")
-        if self.controller:
-            self.controller.finish(episode_dir)
-        return EpisodeResult(metadata, trace_path, metadata_path)
-
-    @staticmethod
-    def _resolve(p: _Pending, records: list[DecisionStep], env: SumoEnv,
-                 collided_at: dict[str, float], horizon: float) -> None:
-        state = env.states.get(p.vehicle)
-        hit = collided_at.get(p.vehicle)
-        records[p.record].outcome = StepOutcome(
-            horizon=horizon,
-            speed=None if state is None else round(state.speed, 2),
-            lane_changed=state is not None and state.road == p.edge and state.lane_index != p.lane_index,
-            collided=hit is not None and hit >= p.decision_time,
-            left_simulation=state is None,
-        )
+            while ep.advance():
+                pass
+        except BaseException:
+            ep.close()
+            raise
+        return ep.finish()

@@ -216,6 +216,8 @@ class DecisionModel:
             from peft import PeftModel
 
             model = PeftModel.from_pretrained(model, str(adapter)).merge_and_unload()
+        if settings.gpu_memory_fraction is not None and device.startswith("cuda") and torch.cuda.is_available():
+            torch.cuda.set_per_process_memory_fraction(settings.gpu_memory_fraction)
         self.model = model.to(device).eval()
         tok = self.tokenizer
         eos = {tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")} - {None}

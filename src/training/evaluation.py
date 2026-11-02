@@ -28,7 +28,8 @@ from src.training.controller import LEARNER_FILE, LearnerStep, read_learner
 
 # Scenario KPIs reported by the benchmark: name -> True if higher is better
 KPIS = {
-    "lane_merge": {"merge_completion_rate": True, "forced_stops_on_accel_lane": False},
+    "lane_merge": {"merge_completion_rate": True, "forced_stops_on_accel_lane": False, "mean_speed_ms": True,
+                   "stopped_vehicle_time_s": False, "time_loss_s": False},
     "unsignalized_intersection": {"mean_agent_delay_s": False, "near_misses": False},
     "adaptive_convoy": {"gap_error_rms_m": False, "min_intra_platoon_gap_m": True},
 }
@@ -145,6 +146,7 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
     }
     for key in ("valid_rate", "executed_rate", "maneuver_agreement", "agreement", "message_agreement"):
         overall[key] = _mean([s[key] for s in scenarios.values()])
+    overall["time_loss_s"] = _mean([s["kpi"].get("time_loss_s") for s in scenarios.values()])  # per episode
     return {"overall": overall, "scenarios": scenarios, "failure_rates": failure_rates}
 
 

@@ -23,7 +23,7 @@ def _merge_perception(d_end, lf_gap, lf_speed=25.0, v=15.0, inbox=()):
 
 def test_merger_without_gap_near_lane_end_requests_and_stops(rng):
     agent = MergeAgent(descriptor("ramp_0", Role.MERGING), rng)
-    reasoning, action = agent.step(_merge_perception(d_end=30.0, lf_gap=4.0))
+    reasoning, action = agent.step(_merge_perception(d_end=20.0, lf_gap=4.0))
     assert reasoning.decision == Maneuver.STOP
     assert not next(o for o in reasoning.options if o.maneuver == Maneuver.CHANGE_LANE_LEFT).feasible
     [request] = _sent(action, Performative.REQUEST, Topic.MERGE_GAP)
@@ -44,6 +44,65 @@ def test_merger_does_not_spam_requests(rng):
     _, second = agent.step(p)
     assert len(_sent(first, Performative.REQUEST, Topic.MERGE_GAP)) == 1
     assert not _sent(second, Performative.REQUEST, Topic.MERGE_GAP)
+
+
+def test_merger_matches_the_target_lane_speed(rng):
+    """On the acceleration lane a slow merger speeds up to the target lane instead of crawling to its end."""
+    agent = MergeAgent(descriptor("ramp_0", Role.MERGING), rng)
+    p = _merge_perception(d_end=150.0, lf_gap=None, v=19.0)
+    p.neighbors = [neighbor("main_2", Relation.LEFT_LEAD, 4.0, 26.0, ego_speed=19.0)]
+    reasoning, action = agent.step(p)
+    assert reasoning.decision == Maneuver.ACCELERATE and action.target_speed > 21.0
+
+
+def test_merger_beacons_its_intention_periodically(rng):
+    agent = MergeAgent(descriptor("ramp_0", Role.MERGING), rng)
+    beacons = []
+    for k in range(5):
+        p = _merge_perception(d_end=150.0 - 10 * k, lf_gap=None)
+        p.timestamp = 10.0 + 0.5 * k
+        _, action = agent.step(p)
+        beacons += [m for m in _sent(action, Performative.INFORM, Topic.STATE) if m.content["intent"] == "merge"]
+    assert [m.timestamp for m in beacons] == [10.0, 11.0, 12.0]
+    assert {"x", "speed", "segment", "distance_to_lane_end"} <= set(beacons[0].content)
+
+
+def _beacon(x, speed=24.0, segment="accel", d_end=100.0, t=9.9):
+    return message("ramp_0", Performative.INFORM, Topic.STATE, t=t,
+                   content={"intent": "merge", "segment": segment, "x": x, "speed": speed,
+                            "distance_to_lane_end": d_end})
+
+
+def _right_lane_perception(inbox, neighbors=(), v=26.0):
+    return perception(ego_state(speed=v, lane_index=1, edge="accel"), neighbors, inbox, num_lanes=3,
+                      speed_limit=27.8, extras={"segment": "accel", "on_acceleration_lane": False})
+
+
+def test_mainline_moves_left_for_an_announced_merger(rng):
+    agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)
+    reasoning, action = agent.step(_right_lane_perception([_beacon(x=40.0)]))
+    assert reasoning.decision == Maneuver.CHANGE_LANE_LEFT and action.lane_change == 1
+
+
+def test_mainline_follows_a_merger_as_virtual_leader(rng):
+    """With the left lane busy, a merger projected 15 m ahead makes the vehicle open the gap at once."""
+    agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)
+    busy = neighbor("main_9", Relation.LEFT_FOLLOW, 2.0, 26.0, ego_speed=26.0)
+    reasoning, _ = agent.step(_right_lane_perception([_beacon(x=19.0)], [busy]))  # 0.1 s old: x = 21.4
+    assert reasoning.decision == Maneuver.OPEN_GAP
+    assert reasoning.chosen_option().target_speed < 24.0
+    assert any("as if it were in front of me" in o.note for o in reasoning.options)
+
+
+def test_mainline_rejects_a_merger_that_is_not_ahead(rng):
+    """Zipper rule: a merger alongside or behind merges behind me, so I do not slow down for it."""
+    agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)
+    request = message("ramp_0", Performative.REQUEST, Topic.MERGE_GAP, receiver="main_1")
+    p = _mainline_perception([request])
+    p.neighbors = [neighbor("ramp_0", Relation.RIGHT_FOLLOW, 2.0, 20.0, ego_speed=22.0)]
+    _, action = agent.step(p)
+    [reply] = [m for m in action.messages if m.topic == Topic.MERGE_GAP]
+    assert reply.performative == Performative.REJECT and reply.content["reason"] == "alongside"
 
 
 def _mainline_perception(inbox, lane_index=1, num_lanes=2):
