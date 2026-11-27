@@ -36,10 +36,12 @@ benchmark:                    # fixed closed-loop episodes, never used for train
   duration: 180.0            # cap: an episode ends when every ramp vehicle has merged (traffic arrives for 90 s)
   open_loop_samples: 600      # samples of the test split scored without simulation
   scenarios:                  # nominal episodes first, then random edge-case combinations
-    lane_merge: {seed_start: 9100, nominal: 4, random: 8}   # 12 episodes: KPIs are noisier than the agreement
+    # 48 episodes: the time loss varies a lot between episodes (19-274 s) and the paired difference of two
+    # rounds has sd ~13 s: with 48 episodes its standard error is ~1.9 s (12 episodes: ~3.8 s)
+    lane_merge: {seed_start: 9100, nominal: 12, random: 36}
 
 loop:                         # self-improvement rounds 1..rounds
-  root: runs/self_improve_lane_merge_cf
+  root: runs/self_improve_lane_merge_cf48   # runs/self_improve_lane_merge_cf: same loop with a 12-episode benchmark
   init_adapter: runs/self_improve_lane_merge/round_05/adapter
   rounds: 5
   rollout:
@@ -59,6 +61,7 @@ loop:                         # self-improvement rounds 1..rounds
   gate:
     criterion: time_loss      # the benchmark time loss must drop (the agreement would penalise beating the expert)
     min_time_loss_gain: 0.0   # [s per episode]
+    significance_z: 1.645     # paired gain on the benchmark seeds > 1.645 standard errors (one-sided 95 %)
     min_agreement: 0.90       # the model must still follow the protocol of the expert (maneuvers and V2V)
     max_collision_increase: 0 # benchmark agent collisions may not grow
     max_task_failure_increase: 0  # nor agents that do not complete their task (e.g. ramp vehicles never merged)

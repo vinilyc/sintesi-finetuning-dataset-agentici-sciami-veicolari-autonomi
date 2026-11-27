@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import copy
 import os
-import random
 import shutil
 import struct
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import traci
+import traci.connection
 import traci.constants as tc
 
 from src.agents.schema import Action, Maneuver
+from src.simulation import ports
 from src.utils.config import setup_sumo
 
 
@@ -51,6 +53,7 @@ LANE_CHANGE_MODE_TRACI_ONLY = 512
 # their own speed, so their factor only has to leave room for targets slightly above the limit.
 AGENT_SPEED_FACTOR = 1.1
 LANE_CHANGE_DURATION = 3.0  # [s] a TraCI lane-change request stays in force
+CONNECT_POLL_S = 0.02  # [s] between connection attempts while SUMO starts
 # Maneuvers whose target speed is commanded at once (safety-relevant or already rate-limited);
 # the others reach their target with at most the agent's comfortable deceleration.
 IMMEDIATE_MANEUVERS = frozenset({Maneuver.EMERGENCY_BRAKE, Maneuver.STOP, Maneuver.YIELD, Maneuver.PROCEED,
@@ -155,13 +158,15 @@ class SumoEnv:
         self.conn.setOrder(1)
 
     def _start_with_retries(self, cmd: list[str], attempts: int = 5) -> None:
-        """``traci.start`` on a free port.  Processes that start SUMO at the same time can pick the
-        same port: the loser's SUMO quits and its client talks to the other SUMO (a garbled answer,
-        not the ``TraCIException`` that traci retries on), so try again on another port."""
+        """Start SUMO on a port of this process's range (see ``ports``) and connect to it.  The port
+        is checked just before SUMO binds it: if something takes it in between, SUMO quits and the
+        next attempt uses the next port of the range."""
         for attempt in range(attempts):
+            proc = None
             try:
-                traci.start(cmd, label=self.label)
-                self.conn = traci.getConnection(self.label)
+                port = ports.free_port()
+                proc = subprocess.Popen(cmd + ["--remote-port", str(port)])
+                self.conn = self._connect(port, proc)
                 return
             except (traci.exceptions.TraCIException, traci.exceptions.FatalTraCIError, struct.error, OSError):
                 if attempt == attempts - 1:
@@ -170,7 +175,27 @@ class SumoEnv:
                     traci.getConnection(self.label).close(wait=False)
                 except Exception:  # noqa: BLE001 - not registered, or its socket is already broken
                     pass
-                time.sleep(0.2 + random.random())
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+
+    def _connect(self, port: int, proc: subprocess.Popen, timeout: float = 60.0) -> traci.connection.Connection:
+        """Connect as soon as SUMO listens.  ``traci.start`` polls once a second and prints every
+        miss; SUMO is usually ready within a fraction of that."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                conn = traci.connection.Connection("localhost", port, proc, None, True, self.label)
+                break
+            except OSError:
+                if proc.poll() is not None:
+                    raise traci.exceptions.TraCIException(f"SUMO quit before accepting a connection on port {port}")
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(CONNECT_POLL_S)
+        traci.switch(self.label)  # as traci.start does
+        conn.getVersion()  # the handshake: a garbled answer means another SUMO is on this port
+        return conn
 
     def close(self) -> None:
         if self.conn is not None:

@@ -9,6 +9,7 @@ with the probabilities of the scenario YAML).
 from __future__ import annotations
 
 import json
+import multiprocessing
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -18,6 +19,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.simulation import ports
 from src.simulation.runner import EpisodeRunner
 from src.simulation.scenarios import SCENARIOS, create_scenario, load_config
 
@@ -126,7 +128,8 @@ def generate(config: GenerationConfig, out_dir: Path, workers: int | None = None
             todo.append(spec)
     progress(f"{len(specs)} episodes planned, {len(entries)} already generated, {len(todo)} to run")
     start = time.perf_counter()
-    with ProcessPoolExecutor(max_workers=workers or config.workers) as pool:
+    with ProcessPoolExecutor(max_workers=workers or config.workers, initializer=ports.worker_slot_initializer,
+                             initargs=(multiprocessing.Value("i", 0),)) as pool:
         futures = {pool.submit(run_episode, s, str(out_dir), config.duration): s for s in todo}
         for i, future in enumerate(as_completed(futures), 1):
             entry = future.result()

@@ -106,6 +106,9 @@ class GateSettings(_Config):
     min_score_gain: float = 0.0
     min_time_loss_gain: float = Field(0.0, ge=0)  # [s per episode] with criterion time_loss
     min_agreement: float = Field(0.9, ge=0, le=1)  # with criterion time_loss
+    # with criterion time_loss: the paired gain (same benchmark seeds) must exceed min_time_loss_gain by
+    # this many standard errors (1.645: one-sided 95 %; 0: any drop of the mean)
+    significance_z: float = Field(0.0, ge=0)
 
 
 class CounterfactualSettings(_Config):

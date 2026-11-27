@@ -2,7 +2,8 @@
 
 > Obiettivo O5 della proposta (fine-tuning di un modello piccolo sul dataset sintetico), esteso con un ciclo di
 > auto-miglioramento in simulazione; obiettivo O6 (agente dimostrativo). Codice: `src/training/`, script:
-> `scripts/{train_sft,self_improve,run_learned}.py`, parametri: `configs/training.yaml`, stage DVC `train` e
+> `scripts/{train_sft,self_improve,counterfactual,final_eval,run_learned}.py`, parametri: `configs/training.yaml`
+> (sola fusione di corsie: `configs/training_lane_merge*.yaml`), stage DVC `train` e
 > `self_improve`.
 
 ## 1. Architettura
@@ -16,7 +17,7 @@ flowchart LR
     VER --> SEL[selezione<br/>errori, stati prima di collisioni,<br/>quota di stati corretti]
     SEL --> AGG[(aggregazione<br/>tutti i round + replay del dataset)]
     AGG --> FT[fine-tuning<br/>dal modello in uso]
-    FT --> GATE{gate sul benchmark<br/>score ↑, collisioni ≤}
+    FT --> GATE{gate sul benchmark<br/>score o tempo perso migliori,<br/>collisioni ≤}
     GATE -- promosso --> INC
     GATE -- respinto --> INC
 ```
@@ -29,8 +30,11 @@ flowchart LR
 | Inferenza | `src/training/inference.py` | decoding greedy a batch con cache statica e CUDA graph |
 | Controller | `src/training/controller.py` | il modello al posto delle policy nel runner, con fallback e shield |
 | Rollout | `src/training/rollout.py` | episodi guidati dal modello o dagli esperti; curriculum degli edge case |
-| Valutazione | `src/training/evaluation.py` | metriche closed loop e open loop |
+| Valutazione | `src/training/evaluation.py` | metriche closed loop e open loop; KPI per episodio e differenza appaiata fra due modelli sugli stessi semi |
+| Controfattuali | `src/training/counterfactual.py` | rami alternativi degli stati di interazione e rietichettatura dove un'altra scelta è più fluida |
 | Ciclo | `src/training/loop.py` | round, selezione, gate, stato riprendibile (`rounds.json`) |
+| Valutazione finale | `src/training/final_eval.py` | più modelli ed esperti su un insieme ampio di semi nuovi, confronto episodio per episodio |
+| Porte TraCI | `src/simulation/ports.py` | un insieme disgiunto di porte per ogni processo che avvia SUMO in parallelo |
 | Report | `src/training/report.py` | `reports/training/report.md`, `metrics.json`, figure |
 
 ## 2. Scelte progettuali
@@ -55,6 +59,15 @@ risposte degli altri veicoli si riferiscono ai messaggi realmente inviati.
 ricevuta) viene eseguita l'azione dell'esperto (`invalid`); con lo shield attivo, una risposta che non frena in una
 situazione critica (frenata d'emergenza o rischio critico per l'esperto) è sostituita (`safety`). Gli interventi
 sono contati: uno score alto non può nascondere un modello che si regge sullo shield.
+
+**SUMO in parallelo.** Rollout, benchmark, generazione del dataset e rami controfattuali avviano molti SUMO
+insieme. `traci.start` chiede al sistema una porta libera, chiude il socket di prova e solo dopo lancia SUMO, così
+due processi possono ricevere la stessa porta. `src/simulation/ports.py` assegna a ogni processo del pool un
+proprio slot e quindi un insieme di porte disgiunto da quello degli altri (le porte `p` con
+`(p - 10000) mod 400 = slot`). Gli insiemi sono intercalati su tutto l'intervallo, quindi un blocco riservato dal
+sistema (Windows ne riserva a blocchi di 100 per Hyper-V/WSL) costa a ogni processo al massimo una o due porte.
+Una porta viene data solo se in quel momento si può aprire; se SUMO la perde comunque, il tentativo successivo usa
+la porta seguente dello slot.
 
 ## 3. La memoria mancante nei prompt
 
@@ -84,7 +97,7 @@ episodi e conteggi, 38/38 controlli superati) e il round 0 riaddestrato.
 | `intervention_*_rate` | azioni dell'esperto eseguite al posto del modello (`invalid`, `safety`) |
 | **`score`** | decisioni corrette **ed** eseguite dal modello, media degli scenari con peso uguale |
 | `agent_collisions` | collisioni che coinvolgono un agente (vincolo del gate) |
-| KPI di scenario | tasso di fusioni riuscite, fermate forzate in rampa, ritardo all'incrocio, quasi-collisioni, errore di distanza nel plotone; confrontati con quelli delle policy esperte sugli stessi episodi |
+| KPI di scenario | tasso di fusioni riuscite, fermate forzate in rampa, tempo perso per episodio, ritardo all'incrocio, quasi-collisioni, errore di distanza nel plotone; confrontati con quelli delle policy esperte sugli stessi episodi (media, mediana e valore di ogni episodio) |
 | open loop | accuratezza e accuratezza bilanciata della manovra, MAE della velocità target, matrice di confusione su un campione fisso del test split |
 
 Il benchmark usa episodi fissi (seed 9100+, 9200+, 9300+), mai usati per l'addestramento: i rollout dei round
@@ -99,8 +112,29 @@ usano seed 5000+ (test `test_training_config_loads_and_benchmark_is_disjoint_fro
    collisione (ripetuti 3 volte) e il 10% degli stati corretti.
 3. **Aggregazione e fine-tuning**: dal modello in uso, sugli stati selezionati di tutti i round più 4000 esempi
    del dataset originale (contro l'oblio catastrofico).
-4. **Gate**: il candidato sostituisce il modello in uso solo se lo score del benchmark migliora e le collisioni tra
-   agenti non aumentano.
+4. **Gate**: il candidato sostituisce il modello in uso solo se lo score del benchmark migliora e né le collisioni
+   tra agenti né i compiti non completati (ad esempio veicoli della rampa mai immessi) aumentano.
+
+**Oltre l'esperto.** Il ciclo DAgger insegna al modello a imitare l'esperto: una volta raggiunto, il gate sullo
+score lo spinge a tornare a imitarlo anche dove fa meglio (nei cicli sulla fusione di corsie il round 2 aveva un
+accordo di 0.921 contro 0.862 del round 1, ma 15 s di tempo perso in più per episodio). Due estensioni:
+
+- **Rietichettatura controfattuale** (`counterfactual`, `scripts/counterfactual.py`): per gli stati di interazione
+  visitati nei rollout l'episodio viene ripreso da un checkpoint e diramato per ogni alternativa (opzioni
+  dell'esperto, decisione del modello, varianti di velocità). Ogni alternativa viene eseguita per 1 s, poi tutti
+  seguono l'esperto per 20 s. L'etichetta viene sostituita se un'alternativa riduce il tempo perso oltre un
+  margine senza collisioni, teletrasporti, immissioni fallite o frenate più brusche.
+- **Gate sul tempo perso** (`gate.criterion: time_loss`): il candidato deve perdere meno tempo del modello in uso,
+  conservare un accordo con l'esperto di almeno `min_agreement` e non aumentare collisioni o compiti non
+  completati. Il tempo perso varia molto fra un episodio e l'altro (19-274 s nella fusione di corsie), quindi i due
+  modelli vengono confrontati episodio per episodio sugli stessi semi (`paired_difference`): la differenza media
+  deve essere sotto zero di almeno `significance_z` errori standard (1.645: test unilaterale al 95%). Con una
+  deviazione standard delle differenze di ~13 s, il benchmark di 12 episodi dava un errore standard di ~3.8 s;
+  quello di 48 episodi (12 nominali + 36 con edge case) lo porta a ~1.9 s.
+
+`configs/training_lane_merge_cf.yaml` riparte dal miglior modello del ciclo sulla fusione di corsie con la
+rietichettatura controfattuale; `configs/training_lane_merge_v3.yaml` riaddestra il round 0 sul dataset 1.6.0
+(protocollo 3.0 dell'esperto) e usa il gate sul tempo perso con il benchmark di 48 episodi.
 
 Il ciclo è riprendibile (`runs/self_improve/rounds.json`) ed è lo stage DVC `self_improve` (output persistente).
 
@@ -148,6 +182,14 @@ torna a crescere.
 
 *In corso: `reports/training/report.md` riporta lo score del benchmark e i KPI di ogni round.*
 
+### Valutazione finale
+
+Il benchmark del ciclo è piccolo perché viene eseguito a ogni round e serve solo a decidere le promozioni. I numeri
+finali vengono da `scripts/final_eval.py`: esperti e modelli scelti guidano gli stessi episodi su semi mai usati
+altrove (di default 25 nominali + 75 con edge case dal seme 20000). `final.md` riporta per ogni modello media e
+mediana dei KPI e, per ogni coppia di modelli, la differenza appaiata con intervallo al 95%, la mediana e in quanti
+episodi ciascuno fa meglio. La valutazione è riprendibile: gli episodi già completati vengono tenuti.
+
 ## 7. Demo: SUMO-GUI e CARLA
 
 `scripts/run_learned.py` fa guidare gli agenti al modello in uso (`--expert`: alle policy esperte) e stampa le
@@ -173,9 +215,9 @@ fusione: 3104 decisioni, stessi KPI).
 
 ## 8. Limiti
 
-- Il modello impara a imitare le policy esperte: il ciclo DAgger corregge l'errore composto in closed loop, ma
-  non può superarle. Il livello successivo (ricompensa contro-fattuale con `saveState`/`loadState` di SUMO) è
-  un'estensione.
+- Il ciclo DAgger da solo insegna a imitare le policy esperte. La rietichettatura controfattuale permette di
+  superarle, ma solo dove un'alternativa provata per 1 s e seguita dall'esperto per 20 s è migliore: è una ricerca
+  locale, non un'ottimizzazione dell'intero episodio.
 - Con il controller l'esperto continua a ragionare sugli stati prodotti dal modello, ma il suo stato interno
   (ad esempio le richieste a cui crede di aver risposto) segue le proprie decisioni, non quelle eseguite: è
   un'etichettatura approssimata quando le due divergono a lungo.

@@ -18,7 +18,9 @@ configs/scenarios/     parametri e probabilità degli edge case (YAML)
 configs/dataset.yaml   piano di generazione e curation (parametri DVC)
 configs/quality.yaml   soglie dei quality gate
 configs/training.yaml  modello, LoRA, inferenza, benchmark e ciclo di auto-miglioramento
-scripts/               run_scenario.py, generate/build/validate_dataset.py, train_sft.py, self_improve.py, run_learned.py
+configs/training_lane_merge*.yaml  cicli sulla sola fusione di corsie (_cf: rietichettatura controfattuale; _v3: dataset 1.6.0)
+scripts/               run_scenario.py, generate/build/validate_dataset.py, train_sft.py, self_improve.py,
+                       counterfactual.py, final_eval.py, run_learned.py
 dvc.yaml               pipeline generate -> build -> validate -> train -> self_improve
 docs/phase1/           modello agentivo, scenari, diagrammi UML
 docs/phase2/           sintesi del dataset, metriche di qualità
@@ -51,6 +53,8 @@ dvc metrics show                             # metriche di qualità e del modell
 python scripts\run_scenario.py lane_merge --episodes 3            # episodi singoli con le policy esperte
 python scripts\run_learned.py lane_merge --gui                    # il modello guida gli agenti in sumo-gui
 python scripts\run_learned.py lane_merge --carla                  # ... e in CARLA (CarlaUE4.exe avviato)
+python scripts\final_eval.py --config configs\training_lane_merge_v3.yaml --out runs\final_lane_merge `
+    --model expert --model round_00=models\round_00\adapter        # valutazione finale su 100 episodi con semi nuovi
 python -m pytest                             # test (-m "not sumo" per i soli unitari)
 ```
 

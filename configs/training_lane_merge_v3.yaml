@@ -1,0 +1,67 @@
+# Phase 3 - lane-merge self-improvement on dataset 1.6.0 (expert protocol 3.0): round 0 fine-tuned on the
+# rebuilt dataset, then DAgger rounds as in configs/training_lane_merge.yaml, with the 48-episode benchmark
+# of configs/training_lane_merge_cf.yaml (less noise in the gate).  Run:
+# python scripts/train_sft.py --config configs/training_lane_merge_v3.yaml && python scripts/self_improve.py --config configs/training_lane_merge_v3.yaml
+version: 1.0.0
+
+model:
+  base: Qwen/Qwen2.5-0.5B-Instruct
+  format: instruct            # target format of data/processed (instruct = decision JSON only, fast in closed loop)
+  max_length: 3072            # prompt + answer tokens; longer samples are dropped, never truncated
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+  data: data/processed
+  out: models/round_00
+  epochs: 1
+  max_samples: 16000          # seeded subsample of the train split (null = all 41k: ~3.5 h on an RTX 3070)
+  learning_rate: 2.0e-4
+  batch_size: 4
+  grad_accum: 4
+  warmup_ratio: 0.03
+  seed: 42
+
+inference:
+  max_new_tokens: 192         # longest answer of the dataset: ~180 tokens
+  max_batch: 16               # agents decided in one forward pass (larger instants are split)
+  cache_len: 4096              # prompt + answer; congested intersections reach ~3.5k tokens (inbox + memory)
+  shield: true                # rule-based safety layer: overrides the model only in critical situations
+
+benchmark:                    # fixed closed-loop episodes, never used for training (gate of every round)
+  duration: 180.0            # cap: an episode ends when every ramp vehicle has merged (traffic arrives for 90 s)
+  open_loop_samples: 600      # samples of the test split scored without simulation
+  scenarios:                  # nominal episodes first, then random edge-case combinations
+    lane_merge: {seed_start: 9100, nominal: 12, random: 36}   # 48 episodes: paired standard error ~1.9 s of time loss
+
+loop:                         # self-improvement rounds 1..rounds
+  root: runs/self_improve_lane_merge_v3
+  rounds: 5
+  rollout:
+    duration: 180.0          # cap, as in the benchmark
+    episodes_per_scenario: 9
+    seed_start: 5000          # round r uses seeds seed_start + 100 r + i
+    nominal_share: 0.2        # the other episodes force one edge case, drawn by failure rate (curriculum)
+  selection:
+    keep_agreeing: 0.1        # share of states where the model already agrees with the expert
+    speed_tolerance: 1.0      # [m/s] target-speed error still counted as agreement
+    failure_window: 3.0       # [s] decisions before an agent collision are failure states
+    failure_repeat: 3         # failure states are repeated (oversampled) in the round dataset
+  finetune:
+    epochs: 1
+    learning_rate: 1.0e-4
+    replay_samples: 4000      # samples of the original train split mixed in every round (no forgetting)
+  gate:
+    max_collision_increase: 0 # benchmark agent collisions may not grow
+    max_task_failure_increase: 0  # nor agents that do not complete their task (e.g. ramp vehicles never merged)
+    # time loss instead of the score: with the score gate round 2 (agreement 0.921) replaced round 1
+    # (0.862) although its time loss was 15 s/episode worse: once the model beats the expert, agreeing
+    # with it again makes traffic slower.  Rounds 1-2 were re-gated with these criteria.
+    criterion: time_loss
+    min_time_loss_gain: 0.0   # [s per episode]
+    min_agreement: 0.85       # 0.90 (as in the counterfactual loop) would reject round 1 (0.862)
+    significance_z: 1.645     # one-sided 95 % on the paired per-episode difference

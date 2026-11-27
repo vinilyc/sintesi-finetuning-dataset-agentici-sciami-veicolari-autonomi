@@ -94,6 +94,31 @@ def test_mainline_follows_a_merger_as_virtual_leader(rng):
     assert any("as if it were in front of me" in o.note for o in reasoning.options)
 
 
+@pytest.mark.parametrize("gap, waits", [(10.0, True), (1.7, False)])
+def test_mainline_stops_behind_a_stuck_merger_only_if_it_can_let_it_in(rng, gap, waits):
+    """A stopped merger 10 m ahead is let in; 1.7 m ahead it cannot get in (deadlock): drive on."""
+    agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)
+    stuck = neighbor("ramp_0", Relation.RIGHT_LEAD, gap, 0.0, ego_speed=8.0)
+    busy = neighbor("main_9", Relation.LEFT_FOLLOW, 2.0, 26.0, ego_speed=8.0)
+    reasoning, _ = agent.step(_right_lane_perception([], [stuck, busy], v=8.0))
+    assert (reasoning.decision == Maneuver.OPEN_GAP) is waits
+    assert any("Stop behind ramp_0" in o.note for o in reasoning.options) is waits
+
+
+def test_mainline_gives_up_a_promise_it_can_no_longer_keep(rng):
+    """Promised to yield, but stopped alongside the merger: braking cannot open its gap any more."""
+    agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)
+    request = message("ramp_0", Performative.REQUEST, Topic.MERGE_GAP, receiver="main_1")
+    agent.step(_mainline_perception([request]))
+    p = _mainline_perception([])
+    p.timestamp += 0.5
+    p.neighbors = [neighbor("ramp_0", Relation.RIGHT_LEAD, -1.0, 0.0, ego_speed=0.5)]
+    reasoning, _ = agent.step(p)
+    assert reasoning.decision != Maneuver.OPEN_GAP
+    assert "yielding_to" not in agent.memory.facts
+    assert any("cannot get in" in s.text for s in reasoning.steps)
+
+
 def test_mainline_rejects_a_merger_that_is_not_ahead(rng):
     """Zipper rule: a merger alongside or behind merges behind me, so I do not slow down for it."""
     agent = MergeAgent(descriptor("main_1", Role.MAINLINE), rng)

@@ -44,6 +44,7 @@ from src.agents.schema import (
     RiskLevel,
 )
 from src.dataset.formats import decision_payload
+from src.simulation import ports
 from src.simulation.runner import Episode
 from src.simulation.sumo_env import IMMEDIATE_MANEUVERS
 from src.simulation.scenarios import create_scenario, load_config
@@ -367,7 +368,9 @@ def run(rollout_dir: Path, out_file: Path, cfg: CounterfactualSettings, fmt: str
     paths = [p for p in episode_paths(rollout_dir) if p.name not in finished]
     if paths:
         context = multiprocessing.get_context("spawn")  # the loop process may hold a CUDA context
-        with ProcessPoolExecutor(min(cfg.workers, len(paths)), mp_context=context) as pool,                 open(out_file, "a", encoding="utf-8") as f:
+        with ProcessPoolExecutor(min(cfg.workers, len(paths)), mp_context=context,
+                                 initializer=ports.worker_slot_initializer, initargs=(context.Value("i", 0),)) as pool, \
+                open(out_file, "a", encoding="utf-8") as f:
             futures = {pool.submit(evaluate_episode, p, cfg, fmt, shield, tolerance, seed): p for p in paths}
             for future in as_completed(futures):
                 path = futures[future]

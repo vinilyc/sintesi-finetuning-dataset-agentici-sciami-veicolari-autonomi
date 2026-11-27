@@ -1,0 +1,58 @@
+"""Final evaluation of models (and the experts) on a large set of unseen seeds, compared episode by episode.
+
+Example (lane merge, 100 episodes, seeds 20000-20099):
+    python scripts/final_eval.py --config configs/training_lane_merge_cf.yaml --out runs/final_lane_merge \\
+        --model expert --model round_00=runs/self_improve_lane_merge/round_05/adapter \\
+        --model round_01=runs/self_improve_lane_merge_cf/round_01/adapter --workers 6
+
+Resumable: finished episodes are kept.  Writes final.json and final.md in --out.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from src.training.config import EpisodeSet, load_training_config  # noqa: E402
+from src.training.final_eval import REPORT_FILE, evaluate  # noqa: E402
+from src.utils.config import PROJECT_ROOT  # noqa: E402
+
+
+def _model(text: str) -> tuple[str, Path | None]:
+    if text == "expert":
+        return "expert", None
+    name, sep, path = text.partition("=")
+    if not sep:
+        raise argparse.ArgumentTypeError(f"expected expert or NAME=ADAPTER, got {text!r}")
+    adapter = Path(path) if Path(path).is_absolute() else PROJECT_ROOT / path
+    if not (adapter / "adapter_config.json").exists():
+        raise argparse.ArgumentTypeError(f"no adapter in {adapter}")
+    return name, adapter
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--model", type=_model, action="append", required=True,
+                        help="expert, or NAME=ADAPTER (repeatable; later models are compared with earlier ones)")
+    parser.add_argument("--seed-start", type=int, default=20000, help="unused by dataset, loop and benchmark")
+    parser.add_argument("--nominal", type=int, default=25)
+    parser.add_argument("--random", type=int, default=75)
+    parser.add_argument("--workers", type=int, help="override inference.workers")
+    args = parser.parse_args()
+
+    cfg = load_training_config(args.config)
+    if args.workers is not None:
+        cfg.inference.workers = args.workers
+    episodes = EpisodeSet(seed_start=args.seed_start, nominal=args.nominal, random=args.random)
+    out = args.out if args.out.is_absolute() else PROJECT_ROOT / args.out
+    evaluate(cfg, dict(args.model), episodes, out, progress=lambda msg: print(msg, flush=True))
+    print((out / REPORT_FILE).read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    main()

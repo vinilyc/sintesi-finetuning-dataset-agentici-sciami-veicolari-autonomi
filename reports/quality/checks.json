@@ -67,7 +67,7 @@
   },
   {
     "metric": "raw.overall.consistency.longitudinal_semantics_rate",
-    "value": 0.99979,
+    "value": 0.999801,
     "min": 0.999,
     "passed": true
   },
@@ -103,7 +103,7 @@
   },
   {
     "metric": "raw.per_scenario.lane_merge.consistency.longitudinal_outcome_agreement_rate",
-    "value": 0.99916,
+    "value": 0.999206,
     "min": 0.97,
     "passed": true
   },
@@ -115,7 +115,7 @@
   },
   {
     "metric": "raw.overall.consistency.lane_change_outcome_agreement_rate",
-    "value": 0.970862,
+    "value": 0.974471,
     "min": 0.7,
     "passed": true
   },
@@ -133,7 +133,7 @@
   },
   {
     "metric": "raw.overall.realism.speed_within_limit_rate",
-    "value": 0.997789,
+    "value": 0.997786,
     "min": 0.99,
     "passed": true
   },
@@ -157,13 +157,13 @@
   },
   {
     "metric": "raw.overall.realism.unsafe_headway_rate",
-    "value": 0.000686,
+    "value": 0.000721,
     "max": 0.02,
     "passed": true
   },
   {
     "metric": "processed.splits.train.maneuver_entropy",
-    "value": 0.8489,
+    "value": 0.8458,
     "min": 0.6,
     "passed": true
   },
@@ -175,7 +175,7 @@
   },
   {
     "metric": "processed.splits.train.scenario_maneuver_entropy.lane_merge",
-    "value": 0.8429,
+    "value": 0.8361,
     "min": 0.5,
     "passed": true
   },
@@ -223,7 +223,7 @@
   },
   {
     "metric": "processed.sample_tokens_estimate.p95",
-    "value": 1690.75,
+    "value": 1691.5,
     "max": 2048,
     "passed": true
   }

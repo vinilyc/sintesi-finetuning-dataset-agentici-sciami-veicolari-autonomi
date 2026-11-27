@@ -1,6 +1,6 @@
 """Expert policy for the cooperative lane-merge (highway on-ramp) scenario.
 
-Protocol (2.0):
+Protocol (3.0):
 
 * a merging vehicle beacons its intention (``INFORM/state`` with position and speed)
   until it has merged, every ``INTENT_PERIOD`` on the ramp and more often on the
@@ -14,7 +14,10 @@ Protocol (2.0):
 * connected cooperative mainline vehicles on the right lane use the beacons to make
   room before they are asked: they move left when the left lane is free (courtesy lane
   change), follow a merger projected onto their lane as a virtual leader (the gap opens
-  gradually) and stop behind a merger stuck at the end of the acceleration lane.
+  gradually) and stop behind a merger stuck at the end of the acceleration lane;
+* a vehicle already closer than ``PASS_GAP`` to a stopped merger (or alongside it) can no
+  longer let it in, even if it promised to: it drives on and the vehicle behind it lets the
+  merger in (3.0: waiting there deadlocked both and blocked the lane).
 """
 
 from __future__ import annotations
@@ -70,6 +73,7 @@ MAX_ALIGN = 3.0  # [m/s] largest speed difference used to line up with a gap
 DROP_BACK = 5.0  # [m/s] largest speed difference used to drop back behind a target-lane vehicle
 STOP_DECEL = 4.5  # [m/s^2] braking still accepted to stop before the end of the acceleration lane
 STOP_MARGIN = 5.0  # [m] before the end of the acceleration lane
+PASS_GAP = 4.0  # [m] a mainline vehicle closer than this to a stopped merger cannot let it in: it drives on
 
 
 def merge_urgency(distance_to_lane_end: float) -> float:
@@ -335,13 +339,17 @@ class MergeAgent(VehicleAgent):
         if yielding is not None:
             merger_id, until = yielding
             merger = next((n for n in p.neighbors if n.id == merger_id), None)
-            passed = merger is not None and merger.relation == Relation.RIGHT_FOLLOW and gap_of(merger) > 0
+            passed = merger is not None and (
+                (merger.relation == Relation.RIGHT_FOLLOW and gap_of(merger) > 0)
+                or (merger.relation == Relation.RIGHT_LEAD and self._too_close(gap_of(merger), merger.speed)))
             if self.now > until or merger is None or merger.relation in (Relation.LEAD, Relation.FOLLOW):
                 self.memory.facts.pop("yielding_to")
                 rb.recall(f"My commitment to {merger_id} is over (it merged or left my surroundings).")
             elif passed:
                 self.memory.facts.pop("yielding_to")
-                rb.recall(f"I promised {merger_id} to let it merge, but I have already passed it: "
+                where = "already passed it" if merger.relation == Relation.RIGHT_FOLLOW else \
+                    "stopped too close to it, and it cannot get in"
+                rb.recall(f"I promised {merger_id} to let it merge, but I have {where}: "
                           "the vehicles behind me will let it in.")
             else:
                 rb.recall(f"I promised {merger_id} to let it merge.")
@@ -383,6 +391,8 @@ class MergeAgent(VehicleAgent):
             if c.get("segment") != "accel":
                 continue
             gap = x - p.ego.x - p.ego.length
+            if self._too_close(gap, speed):
+                continue
             if 0 < gap < lead_gap and (best is None or gap < best[1]):
                 best = (sender, gap, speed)
         if best is None:
@@ -412,7 +422,14 @@ class MergeAgent(VehicleAgent):
             if d_end is not None and d_end < STUCK_DISTANCE and c["speed"] < STOPPED_MERGER \
                     and x - p.ego.x - p.ego.length > 0:
                 found.append((sender, x - p.ego.x - p.ego.length))
+        found = [f for f in found if not self._too_close(f[1], 0.0)]
         return min(found, key=lambda t: t[1], default=None)
+
+    @staticmethod
+    def _too_close(gap: float, merger_speed: float) -> bool:
+        """A stopped merger this close in front of me cannot get in (the simulator refuses the lane change):
+        better to drive on and let the vehicle behind me let it in than to block the lane waiting for it."""
+        return merger_speed < STOPPED_MERGER and gap < PASS_GAP
 
     @staticmethod
     def _ahead_of_me(n) -> bool:

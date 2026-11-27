@@ -16,7 +16,7 @@ flowchart LR
         scen_yaml["scenarios/*.yaml"]
         dataset_yaml["dataset.yaml"]
         quality_yaml["quality.yaml"]
-        training_yaml["training.yaml<br/>training_lane_merge.yaml"]
+        training_yaml["training.yaml<br/>training_lane_merge*.yaml"]
     end
 
     subgraph DVC["stage DVC (dvc.yaml) → scripts/"]
@@ -38,17 +38,19 @@ flowchart LR
 
     demo["run_learned.py<br/>demo in sumo-gui / CARLA"]
     run_scenario["run_scenario.py<br/>episodio con le policy esperte"]
+    final_eval["final_eval.py<br/>valutazione finale su semi nuovi"]
+    counterfactual["counterfactual.py<br/>rami controfattuali dei rollout"]
 
     scen_yaml --> generate
     dataset_yaml --> generate & build
     quality_yaml --> validate
-    training_yaml --> train & self_improve & demo
+    training_yaml --> train & self_improve & demo & final_eval & counterfactual
 
     generate --> raw --> build --> processed
     raw & processed --> validate --> quality_rep
     processed --> train --> round0
     round0 & processed --> self_improve --> runs & training_rep
-    runs --> demo
+    runs --> demo & final_eval & counterfactual
     scen_yaml --> run_scenario
 ```
 
@@ -56,7 +58,7 @@ flowchart LR
 
 Una freccia tratteggiata `A ..> B` significa "A importa B"; una freccia con triangolo indica una classe del modulo che eredita da una classe dell'altro. Per leggibilità le dipendenze sono divise in tre viste e sono omesse le frecce verso i due moduli usati quasi ovunque:
 
-- `src/agents/schema.py`, il modello dei dati (percezione, messaggi V2V, ragionamento, `DecisionStep`), importato da 25 moduli;
+- `src/agents/schema.py`, il modello dei dati (percezione, messaggi V2V, ragionamento, `DecisionStep`), importato da 26 moduli;
 - `src/utils/config.py`, percorsi del progetto e setup di SUMO/CARLA, importato da tutti gli script.
 
 ### 2.1 Package
@@ -114,6 +116,10 @@ classDiagram
             SumoEnv
             CoSimulation
         }
+        class ports {
+            free_port()
+            worker_slot_initializer()
+        }
         class sensors {
             SensorModel
         }
@@ -127,6 +133,7 @@ classDiagram
             build_network()
         }
         class runner {
+            Episode
             EpisodeRunner
             DecisionController
         }
@@ -170,6 +177,7 @@ classDiagram
     runner ..> sim_metrics
     runner ..> sumo_env
     sensors ..> sumo_env
+    sumo_env ..> ports
     netgen ..> sumo_env
     scenario_base ..> agent_base
     scenario_base ..> sumo_env
@@ -190,7 +198,7 @@ classDiagram
     cosim ..> carla_bridge : avvia come processo
 ```
 
-Ogni scenario (`simulation/scenarios/*.py`) costruisce la rete con `netgen` e crea gli agenti con la policy esperta corrispondente; `runner` fa avanzare SUMO, passa a ogni agente la percezione (`sensors`) e i messaggi (`v2v`) e raccoglie le metriche.
+Ogni scenario (`simulation/scenarios/*.py`) costruisce la rete con `netgen` e crea gli agenti con la policy esperta corrispondente; `runner` fa avanzare SUMO, passa a ogni agente la percezione (`sensors`) e i messaggi (`v2v`) e raccoglie le metriche. `Episode` esegue l'episodio un passo alla volta, con `checkpoint()` e `fork()` per i rami controfattuali. `ports` dà a ogni processo che avvia SUMO in parallelo un insieme di porte TraCI disgiunto da quello degli altri.
 
 ### 2.3 Dataset e training
 
@@ -203,6 +211,8 @@ classDiagram
     namespace uso {
         class runner
         class scenario_registry
+        class sumo_env
+        class ports
         class agent_base
         class policies_common
         class reasoning
@@ -261,10 +271,18 @@ classDiagram
         }
         class evaluation {
             closed_loop_metrics()
+            paired_difference()
+        }
+        class counterfactual {
+            run()
         }
         class loop {
             run()
             gate()
+            benchmark()
+        }
+        class final_eval {
+            evaluate()
         }
         class training_report {
             write_report()
@@ -273,6 +291,7 @@ classDiagram
 
     generation ..> runner
     generation ..> scenario_registry
+    generation ..> ports
     io ..> generation
     dataset_build ..> curation
     dataset_build ..> formats
@@ -298,6 +317,7 @@ classDiagram
     rollout ..> training_config
     rollout ..> controller
     rollout ..> inference
+    rollout ..> ports
     evaluation ..> controller
     evaluation ..> formats
     evaluation ..> io
@@ -307,7 +327,22 @@ classDiagram
     loop ..> inference
     loop ..> rollout
     loop ..> evaluation
+    loop ..> counterfactual
     loop ..> formats
+    counterfactual ..> runner : Episode.fork()
+    counterfactual ..> scenario_registry
+    counterfactual ..> sumo_env
+    counterfactual ..> ports
+    counterfactual ..> agent_base
+    counterfactual ..> policies_common
+    counterfactual ..> formats
+    counterfactual ..> training_config
+    counterfactual ..> controller
+    counterfactual ..> evaluation
+    counterfactual ..> rollout
+    final_eval ..> training_config
+    final_eval ..> evaluation
+    final_eval ..> loop
     training_report ..> loop
     training_report ..> dataset_report
 ```
@@ -323,6 +358,8 @@ classDiagram
 | `validate_dataset.py` | `validate` | `dataset/formats`, `io`, `quality`, `report`; `simulation/scenarios` |
 | `train_sft.py` | `train` | `training/config`, `data`, `sft` |
 | `self_improve.py` | `self_improve` | `training/config`, `loop`, `report` |
+| `counterfactual.py` | — | `training/config`, `counterfactual` |
+| `final_eval.py` | — | `training/config`, `final_eval` |
 | `run_scenario.py` | — | `simulation/runner`, `scenarios` |
 | `run_learned.py` | — | `simulation/runner`, `scenarios`, `cosim`; `training/config`, `controller`, `inference`, `evaluation`, `loop`, `sft` |
 | `export_schema.py` | — | `agents/schema` |
@@ -366,10 +403,16 @@ classDiagram
     Scenario <|-- AdaptiveConvoyScenario
     Scenario ..> VehicleAgent : crea gli agenti
 
+    class Episode {
+        +advance() bool
+        +checkpoint(path) Checkpoint
+        +fork(checkpoint, label) Episode
+    }
     class EpisodeRunner {
         +until_finished: bool
         +run() EpisodeResult
     }
+    EpisodeRunner ..> Episode : esegue
     class DecisionController {
         <<protocol>>
         +start(episode_id)

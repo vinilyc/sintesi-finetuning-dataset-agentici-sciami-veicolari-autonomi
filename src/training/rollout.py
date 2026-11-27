@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from src.dataset.generation import EpisodeSpec
+from src.simulation import ports
 from src.simulation.runner import DecisionController, EpisodeRunner
 from src.simulation.scenarios import create_scenario, load_config
 from src.training.config import InferenceSettings
@@ -61,7 +62,7 @@ def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
     if todo:
         context = multiprocessing.get_context("spawn")  # CUDA cannot be shared with forked children
         with ProcessPoolExecutor(min(workers, len(todo)), mp_context=context, initializer=_init_worker,
-                                 initargs=(make_controller,)) as pool:
+                                 initargs=(make_controller, context.Value("i", 0))) as pool:
             futures = {pool.submit(_run_episode, spec, out_dir, duration, label): spec for spec in todo}
             try:
                 for future in as_completed(futures):
@@ -79,8 +80,9 @@ def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
 _controller: DecisionController | None = None
 
 
-def _init_worker(make_controller: MakeController | None) -> None:
+def _init_worker(make_controller: MakeController | None, port_slots) -> None:
     global _controller
+    ports.worker_slot_initializer(port_slots)
     _controller = make_controller() if make_controller is not None else None
 
 

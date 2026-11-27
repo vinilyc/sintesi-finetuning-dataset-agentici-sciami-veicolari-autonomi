@@ -115,9 +115,17 @@ def test_candidates_and_relabel(tmp_path):
 
 # -- gate on the time loss -------------------------------------------------- #
 
-def _bench(time_loss, agreement=0.95, collisions=0, failures=0, score=0.9):
-    return {"closed_loop": {"overall": {"agent_collisions": collisions, "task_failures": failures, "score": score,
-                                        "agreement": agreement, "time_loss_s": time_loss}}}
+def _bench(losses, agreement=0.95, collisions=0, failures=0, score=0.9):
+    """A benchmark result with the given time loss per episode (same episode ids across calls)."""
+    per = {f"ep{i:02d}": {"time_loss_s": x} for i, x in enumerate(losses)} if losses is not None else {}
+    mean = sum(losses) / len(losses) if losses else None
+    return {"closed_loop": {
+        "overall": {"agent_collisions": collisions, "task_failures": failures, "score": score,
+                    "agreement": agreement, "time_loss_s": mean},
+        "scenarios": {"lane_merge": {"per_episode": per}}}}
+
+
+INCUMBENT = [60.0, 20.0, 150.0, 40.0, 90.0, 30.0, 70.0, 100.0]
 
 
 def test_time_loss_gate():
@@ -127,10 +135,59 @@ def test_time_loss_gate():
 
     cfg = load_training_config(CONFIG_DIR / "training_lane_merge_cf.yaml")
     assert cfg.loop.gate.criterion == "time_loss" and cfg.loop.counterfactual.enabled
-    incumbent = _bench(100.0)
-    assert gate(_bench(95.0, score=0.5), incumbent, cfg)[0]  # less agreement with the expert is fine...
-    assert not gate(_bench(95.0, agreement=0.85), incumbent, cfg)[0]  # ...down to min_agreement
-    assert not gate(_bench(100.0), incumbent, cfg)[0]
-    assert not gate(_bench(90.0, collisions=1), incumbent, cfg)[0]
-    assert not gate(_bench(90.0, failures=1), incumbent, cfg)[0]
+    assert cfg.loop.gate.significance_z == pytest.approx(1.645)
+    incumbent = _bench(INCUMBENT)
+    better = [x - 5.0 + (0.5 if i % 2 else -0.5) for i, x in enumerate(INCUMBENT)]  # -5 s in every episode
+    assert gate(_bench(better, score=0.5), incumbent, cfg)[0]  # less agreement with the expert is fine...
+    assert not gate(_bench(better, agreement=0.85), incumbent, cfg)[0]  # ...down to min_agreement
+    assert not gate(_bench(INCUMBENT), incumbent, cfg)[0]
+    assert not gate(_bench(better, collisions=1), incumbent, cfg)[0]
+    assert not gate(_bench(better, failures=1), incumbent, cfg)[0]
     assert not gate(_bench(None), incumbent, cfg)[0]
+
+
+def test_time_loss_gate_wants_a_significant_gain():
+    """A lower mean that comes from a single episode is not enough (round 1 of the 12-episode loop)."""
+    from src.training.config import load_training_config
+    from src.training.loop import gate
+    from src.utils.config import CONFIG_DIR
+
+    cfg = load_training_config(CONFIG_DIR / "training_lane_merge_cf.yaml")
+    one_episode = list(INCUMBENT)
+    one_episode[2] -= 100.0  # the mean drops by 12.5 s, all of it in one jam episode
+    one_episode[0] += 10.0
+    ok, reason = gate(_bench(one_episode), _bench(INCUMBENT), cfg)
+    assert not ok and "no significant gain" in reason
+    cfg.loop.gate.significance_z = 0.0  # the old rule: any drop of the mean
+    assert gate(_bench(one_episode), _bench(INCUMBENT), cfg)[0]
+
+
+def test_paired_difference():
+    from src.training.evaluation import paired_difference
+
+    a, b = _bench([10.0, 20.0, 30.0, 40.0])["closed_loop"], _bench([12.0, 21.0, 33.0, 40.0])["closed_loop"]
+    d = paired_difference(a, b)
+    assert d["episodes"] == 4 and d["mean"] == pytest.approx(-1.5) and d["median"] == pytest.approx(-1.5)
+    assert d["lower"] == 3 and d["higher"] == 0
+    assert d["sd"] == pytest.approx(1.291, abs=1e-3) and d["se"] == pytest.approx(0.6455, abs=1e-3)
+    assert d["ci_low"] < d["mean"] < d["ci_high"]
+    assert paired_difference(a, _bench([1.0])["closed_loop"]) is None  # one shared episode only
+
+
+def test_final_report():
+    from src.training.final_eval import _paired, report
+
+    results = {name: {"scenarios": {"lane_merge": {"per_episode": {
+        f"ep{i}": {"time_loss_s": x + shift, "stopped_vehicle_time_s": 1.0, "forced_stops_on_accel_lane": 0.0,
+                   "mean_speed_ms": 25.0, "merge_completion_rate": 1.0} for i, x in enumerate(INCUMBENT)}}}}
+        for name, shift in (("expert", 10.0), ("round_00", 0.0))}
+    paired = _paired(results)
+    tl = next(d for d in paired if d["kpi"] == "time_loss_s")
+    assert (tl["candidate"], tl["reference"], tl["mean"]) == ("round_00", "expert", -10.0)
+    summary = {"episodes": {"seed_start": 20000, "nominal": 2, "random": 6}, "scenarios": ["lane_merge"],
+               "results": {n: {"agent_collisions": 0, "task_failures": 0, "agreement": None,
+                               "scenarios": {"lane_merge": {"kpi": {"time_loss_s": 1.0}, "kpi_median": {}}}}
+                           for n in results},
+               "paired": paired}
+    text = report(summary)
+    assert "| round_00 | expert | time_loss_s | -10.00" in text and "8 / 0" in text

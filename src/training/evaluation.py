@@ -84,9 +84,22 @@ def _mean(xs: list[float]) -> float | None:
     return round(sum(xs) / len(xs), 4) if xs else None
 
 
+def _median(xs: list[float]) -> float | None:
+    xs = sorted(x for x in xs if x is not None and not (isinstance(x, float) and math.isnan(x)))
+    if not xs:
+        return None
+    mid = len(xs) // 2
+    return round(xs[mid] if len(xs) % 2 else (xs[mid - 1] + xs[mid]) / 2, 4)
+
+
 def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, Any]:
-    """Metrics of all the rollout episodes below ``rollout_dir``, per scenario and overall."""
+    """Metrics of all the rollout episodes below ``rollout_dir``, per scenario and overall.
+
+    Besides the means, every scenario keeps its KPIs per episode (``per_episode``): two models
+    run on the same seeds are compared episode by episode (``paired_difference``).
+    """
     per: dict[str, dict[str, Any]] = defaultdict(lambda: defaultdict(list))
+    per_episode: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     by_edge_case: dict[str, dict[str, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     for path in episode_paths(rollout_dir):
         episode, rows = episode_rows(path, tolerance)
@@ -95,7 +108,11 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
         s["episodes"].append(episode.episode_id)
         s["collisions"].append(m["collisions_involving_agents"])
         s["teleports"].append(m["teleports"])
-        s["task_failures"].append(sum(m["scenario"].get(k, 0) for k in TASK_FAILURES.get(episode.scenario, ())))
+        failures = sum(m["scenario"].get(k, 0) for k in TASK_FAILURES.get(episode.scenario, ()))
+        s["task_failures"].append(failures)
+        per_episode[episode.scenario][episode.episode_id] = {
+            "edge_cases": list(episode.edge_cases or []), "agent_collisions": m["collisions_involving_agents"],
+            "task_failures": failures, **{kpi: m["scenario"].get(kpi) for kpi in KPIS.get(episode.scenario, {})}}
         for kpi in KPIS.get(episode.scenario, {}):
             s[f"kpi:{kpi}"].append(m["scenario"].get(kpi))
         for record, step, agreement in rows:
@@ -132,6 +149,8 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
             "teleports": sum(s["teleports"]),
             "task_failures": sum(s["task_failures"]),
             "kpi": {k[4:]: _mean(v) for k, v in s.items() if k.startswith("kpi:")},
+            "kpi_median": {k[4:]: _median(v) for k, v in s.items() if k.startswith("kpi:")},
+            "per_episode": dict(sorted(per_episode[name].items())),
         }
     failure_rates = {name: {ec: round(f / t, 4) for ec, (f, t) in ecs.items() if t}
                      for name, ecs in by_edge_case.items()}
@@ -148,6 +167,33 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
         overall[key] = _mean([s[key] for s in scenarios.values()])
     overall["time_loss_s"] = _mean([s["kpi"].get("time_loss_s") for s in scenarios.values()])  # per episode
     return {"overall": overall, "scenarios": scenarios, "failure_rates": failure_rates}
+
+
+def paired_difference(candidate: dict[str, Any], reference: dict[str, Any], kpi: str = "time_loss_s",
+                      z: float = 1.96) -> dict[str, Any] | None:
+    """Episode-by-episode difference ``candidate - reference`` of a KPI on the episodes the two
+    closed-loop results share (same seeds, hence the same traffic).
+
+    Pairing removes the spread between episodes (a jam episode is long for every model): what
+    is left is the spread of the differences, from which the standard error of their mean.
+    Returns ``None`` with fewer than two shared episodes.
+    """
+    diffs = []
+    for name, s in candidate["scenarios"].items():
+        ref = reference["scenarios"].get(name, {}).get("per_episode", {})
+        for episode_id, values in s.get("per_episode", {}).items():
+            a, b = values.get(kpi), ref.get(episode_id, {}).get(kpi)
+            if a is not None and b is not None:
+                diffs.append(a - b)
+    n = len(diffs)
+    if n < 2:
+        return None
+    mean = sum(diffs) / n
+    sd = math.sqrt(sum((d - mean) ** 2 for d in diffs) / (n - 1))
+    se = sd / math.sqrt(n)
+    return {"kpi": kpi, "episodes": n, "mean": round(mean, 4), "median": _median(diffs), "sd": round(sd, 4),
+            "se": round(se, 4), "ci_low": round(mean - z * se, 4), "ci_high": round(mean + z * se, 4),
+            "lower": sum(d < 0 for d in diffs), "higher": sum(d > 0 for d in diffs)}
 
 
 def kpi_comparison(model: dict[str, Any], expert: dict[str, Any]) -> dict[str, dict[str, Any]]:

@@ -15,8 +15,9 @@ Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
    preceding an agent collision (repeated), a small share of the agreeing ones;
 3. **fine-tuning**: from the incumbent adapter, on the selected samples of all
    rounds so far (dataset aggregation) plus a replay of the original train split;
-4. **gate**: the candidate replaces the incumbent only if its benchmark score
-   improves and neither agent collisions nor task failures increase.
+4. **gate**: the candidate replaces the incumbent only if its benchmark score improves
+   (``gate.criterion: time_loss``: its time loss drops significantly, episode by episode on
+   the same seeds) and neither agent collisions nor task failures increase.
 
 The state of the loop is ``rounds.json`` in the loop root: an interrupted run resumes.  In a round
 directory ``dagger_rollouts`` holds the episodes of step 1 and ``rollouts`` the benchmark of the
@@ -43,6 +44,7 @@ from src.training.evaluation import (
     episode_rows,
     kpi_comparison,
     open_loop_metrics,
+    paired_difference,
 )
 from src.training.inference import DecisionModel
 from src.training.rollout import ModelController, curriculum, run_rollouts
@@ -134,7 +136,7 @@ def _expert_closed_loop(rollout_dir: Path) -> dict[str, Any]:
     m = closed_loop_metrics(rollout_dir)
     keys = ("episodes", "decisions", "agent_collisions", "teleports", "task_failures")
     return {"overall": {k: m["overall"][k] for k in keys},
-            "scenarios": {name: {k: s[k] for k in (*keys, "kpi")}
+            "scenarios": {name: {k: s[k] for k in (*keys, "kpi", "kpi_median", "per_episode")}
                           for name, s in m["scenarios"].items()}}
 
 
@@ -148,12 +150,17 @@ def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConf
     if g.criterion == "time_loss":
         if c["agreement"] is None or c["agreement"] < g.min_agreement:
             return False, f"agreement {c['agreement']} below {g.min_agreement}"
-        if c.get("time_loss_s") is None or i.get("time_loss_s") is None:
-            return False, "time loss not measured on the benchmark"
-        if c["time_loss_s"] >= i["time_loss_s"] - g.min_time_loss_gain:
-            return False, f"time loss {c['time_loss_s']} s does not improve on {i['time_loss_s']} s"
-        return True, (f"time loss {i['time_loss_s']} -> {c['time_loss_s']} s, agreement {c['agreement']}, "
-                      f"agent collisions {i['agent_collisions']} -> {c['agent_collisions']}")
+        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], "time_loss_s",
+                              g.significance_z)
+        if d is None:
+            return False, "time loss per episode not measured on both benchmarks"
+        change = (f"time loss {i['time_loss_s']} -> {c['time_loss_s']} s (paired {d['mean']:+.2f} "
+                  f"+- {d['se']:.2f} s, lower in {d['lower']}/{d['episodes']} episodes)")
+        # one-sided bound: the gain must exceed min_time_loss_gain by significance_z standard errors
+        if d["mean"] + g.significance_z * d["se"] >= -g.min_time_loss_gain:
+            return False, f"{change}: no significant gain (z {g.significance_z})"
+        return True, f"{change}, agreement {c['agreement']}, agent collisions {i['agent_collisions']} -> " \
+                     f"{c['agent_collisions']}"
     if c["score"] is None or c["score"] <= i["score"] + g.min_score_gain:
         return False, f"score {c['score']} does not improve on {i['score']}"
     return True, f"score {i['score']} -> {c['score']}, agent collisions {i['agent_collisions']} -> {c['agent_collisions']}"
