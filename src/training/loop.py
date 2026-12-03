@@ -1,12 +1,14 @@
 """Closed-loop self-improvement of the decision model (DAgger with a simulation verifier).
 
-Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
+Round 0 is the model fine-tuned on the synthetic dataset.  Every round r >= 1:
 
 1. **rollout**: the model of the previous round drives the agents in new episodes
    (unseen seeds); the edge cases are drawn by its failure rates on the benchmark
-   (curriculum).  As in DAgger it is the latest model, even if the gate rejected it:
-   the states where a rejected candidate goes wrong (e.g. stuck on the acceleration
-   lane) are exactly the ones the next fine-tuning needs, and the incumbent rarely visits them;
+   (curriculum).  By default (``rollout.collector: latest``), as in DAgger, it is the latest
+   model, even if the gate rejected it: the states where a rejected candidate goes wrong (e.g.
+   stuck on the acceleration lane) are ones the next fine-tuning needs, and the incumbent rarely
+   visits them.  With ``collector: incumbent`` it is the promoted model: a rejected model that
+   jams no longer fills the next round with its own jams;
 2. **verification and selection**: every visited state carries the expert label
    (computed on the state the *model* produced) and the simulated outcome.  Optionally
    (``loop.counterfactual``) the contested states are evaluated in simulation and relabeled
@@ -16,8 +18,9 @@ Round 0 is the model fine-tuned on the Phase 2 dataset.  Every round r >= 1:
 3. **fine-tuning**: from the incumbent adapter, on the selected samples of all
    rounds so far (dataset aggregation) plus a replay of the original train split;
 4. **gate**: the candidate replaces the incumbent only if its benchmark score improves
-   (``gate.criterion: time_loss``: its time loss drops significantly, episode by episode on
-   the same seeds) and neither agent collisions nor task failures increase.
+   (``gate.criterion: time_loss`` or ``kpi``: its time loss, or another scenario KPI, improves
+   significantly, episode by episode on the same seeds) and neither agent collisions nor task
+   failures increase, nor do the ``gate.non_inferiority`` KPIs get significantly worse.
 
 The state of the loop is ``rounds.json`` in the loop root: an interrupted run resumes.  In a round
 directory ``dagger_rollouts`` holds the episodes of step 1 and ``rollouts`` the benchmark of the
@@ -42,6 +45,7 @@ from src.training.evaluation import (
     closed_loop_metrics,
     episode_paths,
     episode_rows,
+    higher_is_better,
     kpi_comparison,
     open_loop_metrics,
     paired_difference,
@@ -53,6 +57,7 @@ from src.utils.config import PROJECT_ROOT
 
 STATE_FILE = "rounds.json"
 BENCHMARK_FILE = "benchmark.json"
+BASE_MODEL = "base"  # benchmark(adapter=BASE_MODEL): the base model without adapter, reference of the fine-tuning
 SELECTED_FILE = "selected.jsonl"
 DAGGER_ROLLOUTS = "dagger_rollouts"  # episodes driven by the incumbent to collect states (step 1)
 
@@ -100,11 +105,12 @@ def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random
 
 # -- benchmark ---------------------------------------------------------------- #
 
-def benchmark(cfg: TrainingConfig, adapter: Path | None, out_dir: Path, progress=print,
+def benchmark(cfg: TrainingConfig, adapter: Path | str | None, out_dir: Path, progress=print,
               model: DecisionModel | None = None) -> dict[str, Any]:
     """Closed loop on the fixed benchmark episodes + open loop on a fixed subset of the test split.
 
-    ``adapter=None`` runs the expert policies (baseline, closed loop only).
+    ``adapter=None`` runs the expert policies (baseline, closed loop only), ``adapter=BASE_MODEL`` the base
+    model alone; ``benchmark.open_loop_samples: 0`` skips the open loop.
     """
     out_dir = Path(out_dir)
     cached = out_dir / BENCHMARK_FILE
@@ -116,17 +122,19 @@ def benchmark(cfg: TrainingConfig, adapter: Path | None, out_dir: Path, progress
         run_rollouts(b.specs(), out_dir / "rollouts", b.duration, None, "expert", progress, workers)
         result = {"model": "expert", "closed_loop": _expert_closed_loop(out_dir / "rollouts")}
     else:
-        make_controller = ModelController(cfg.model.base, str(adapter), cfg.inference, cfg.model.format)
+        weights = None if adapter == BASE_MODEL else str(adapter)
+        make_controller = ModelController(cfg.model.base, weights, cfg.inference, cfg.model.format)
         run_rollouts(b.specs(), out_dir / "rollouts", b.duration, make_controller, str(adapter), progress, workers)
-        own = model is None
-        model = model or DecisionModel(cfg.model.base, adapter, cfg.inference)
-        test = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "test.jsonl"
-        samples = subsample(read_jsonl(test), b.open_loop_samples, seed=0)
-        answers = model.complete([s["messages"][:2] for s in samples])
-        result = {"model": str(adapter), "closed_loop": closed_loop_metrics(out_dir / "rollouts"),
-                  "open_loop": open_loop_metrics(samples, answers)}
-        if own:
-            model.close()
+        result = {"model": str(adapter), "closed_loop": closed_loop_metrics(out_dir / "rollouts")}
+        if b.open_loop_samples:
+            own = model is None
+            model = model or DecisionModel(cfg.model.base, weights, cfg.inference)
+            test = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "test.jsonl"
+            samples = subsample(read_jsonl(test), b.open_loop_samples, seed=0)
+            answers = model.complete([s["messages"][:2] for s in samples])
+            result["open_loop"] = open_loop_metrics(samples, answers)
+            if own:
+                model.close()
     cached.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
 
@@ -140,24 +148,54 @@ def _expert_closed_loop(rollout_dir: Path) -> dict[str, Any]:
                           for name, s in m["scenarios"].items()}}
 
 
-def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConfig) -> tuple[bool, str]:
+def _kpi_mean(closed_loop: dict[str, Any], kpi: str) -> float | None:
+    """Mean per episode of a scenario KPI over the benchmark episodes that report it."""
+    xs = [v[kpi] for s in closed_loop["scenarios"].values() for v in s.get("per_episode", {}).values()
+          if v.get(kpi) is not None]
+    return round(sum(xs) / len(xs), 4) if xs else None
+
+
+def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConfig,
+         agreement_floor: float | None = None) -> tuple[bool, str]:
+    """Promotion of ``candidate`` over ``incumbent`` (benchmark results on the same seeds).
+
+    ``agreement_floor`` is the agreement of round 0, used when ``gate.min_agreement`` is ``round_0``.
+    """
     c, i = candidate["closed_loop"]["overall"], incumbent["closed_loop"]["overall"]
     g = cfg.loop.gate
     if c["agent_collisions"] > i["agent_collisions"] + g.max_collision_increase:
         return False, f"agent collisions {c['agent_collisions']} > {i['agent_collisions']}"
     if c.get("task_failures", 0) > i.get("task_failures", 0) + g.max_task_failure_increase:
         return False, f"task failures {c['task_failures']} > {i.get('task_failures', 0)}"
-    if g.criterion == "time_loss":
-        if c["agreement"] is None or c["agreement"] < g.min_agreement:
-            return False, f"agreement {c['agreement']} below {g.min_agreement}"
-        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], "time_loss_s",
-                              g.significance_z)
+    for kpi, margin in g.non_inferiority.items():
+        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], kpi)
         if d is None:
-            return False, "time loss per episode not measured on both benchmarks"
-        change = (f"time loss {i['time_loss_s']} -> {c['time_loss_s']} s (paired {d['mean']:+.2f} "
-                  f"+- {d['se']:.2f} s, lower in {d['lower']}/{d['episodes']} episodes)")
-        # one-sided bound: the gain must exceed min_time_loss_gain by significance_z standard errors
-        if d["mean"] + g.significance_z * d["se"] >= -g.min_time_loss_gain:
+            return False, f"{kpi} per episode not measured on both benchmarks"
+        worse = -1.0 if higher_is_better(kpi) else 1.0  # sign that turns the difference into a worsening
+        # one-sided bound: rejected only if the worsening exceeds the margin by significance_z standard errors
+        if worse * d["mean"] - g.significance_z * d["se"] > margin:
+            return False, (f"{kpi} significantly worse: paired {d['mean']:+.2f} +- {d['se']:.2f} "
+                           f"(tolerated {margin}, z {g.significance_z})")
+    if g.criterion in ("time_loss", "kpi"):
+        kpi = "time_loss_s" if g.criterion == "time_loss" else g.kpi
+        min_gain = g.min_time_loss_gain if g.criterion == "time_loss" else g.min_kpi_gain
+        floor = g.min_agreement
+        if floor == "round_0":
+            if agreement_floor is None:
+                raise ValueError("gate.min_agreement is round_0 but the agreement of round 0 was not given")
+            floor = agreement_floor
+        if c["agreement"] is None or c["agreement"] < floor:
+            return False, f"agreement {c['agreement']} below {floor}"
+        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], kpi, g.significance_z)
+        if d is None:
+            return False, f"{kpi} per episode not measured on both benchmarks"
+        better = 1.0 if higher_is_better(kpi) else -1.0  # sign that turns the difference into a gain
+        change = (f"{kpi} {_kpi_mean(incumbent['closed_loop'], kpi)} -> {_kpi_mean(candidate['closed_loop'], kpi)} "
+                  f"(paired {d['mean']:+.2f} +- {d['se']:.2f}, "
+                  f"{'higher' if better > 0 else 'lower'} in {d['higher' if better > 0 else 'lower']}/"
+                  f"{d['episodes']} episodes)")
+        # one-sided bound: the gain must exceed min_gain by significance_z standard errors
+        if better * d["mean"] - g.significance_z * d["se"] <= min_gain:
             return False, f"{change}: no significant gain (z {g.significance_z})"
         return True, f"{change}, agreement {c['agreement']}, agent collisions {i['agent_collisions']} -> " \
                      f"{c['agent_collisions']}"
@@ -199,7 +237,7 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         result = benchmark(cfg, adapter, root / "round_00", progress)
         state = {"expert": _summary(expert), "incumbent": 0, "rounds": [
             {"round": 0, "adapter": str(adapter), "benchmark": _summary(result), "promoted": True,
-             "reason": "initial adapter" if cfg.loop.init_adapter else "fine-tuned on the Phase 2 dataset"}]}
+             "reason": "initial adapter" if cfg.loop.init_adapter else "fine-tuned on the synthetic dataset"}]}
         _save_state(root, state)
         progress(f"round 0: score {state['rounds'][0]['benchmark']['score']}")
 
@@ -212,9 +250,10 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         inc_bench = json.loads((inc_dir / BENCHMARK_FILE).read_text(encoding="utf-8"))
         rng = random.Random(f"loop:{r}")
 
-        # 1. rollouts of the latest model, curriculum from its failure rates on the benchmark
-        collector = state["rounds"][-1]
-        collector_bench = json.loads((root / f"round_{r - 1:02d}" / BENCHMARK_FILE).read_text(encoding="utf-8"))
+        # 1. rollouts of the latest model (or of the incumbent), curriculum from its failure rates on the benchmark
+        collector = state["rounds"][-1] if cfg.loop.rollout.collector == "latest" else incumbent
+        collector_bench = json.loads((root / f"round_{collector['round']:02d}" / BENCHMARK_FILE).read_text(
+            encoding="utf-8"))
         ro = cfg.loop.rollout
         specs = curriculum(list(cfg.benchmark.scenarios), ro.episodes_per_scenario, ro.seed_start + 100 * r,
                            ro.nominal_share, collector_bench["closed_loop"]["failure_rates"], rng)
@@ -245,7 +284,7 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         if not (rdir / ADAPTER / "adapter_model.safetensors").exists():  # resumed after the fine-tuning
             _finetune(cfg, rdir / "train.jsonl", Path(incumbent["adapter"]), rdir, config_path)
         result = benchmark(cfg, rdir / ADAPTER, rdir, progress)
-        promoted, reason = gate(result, inc_bench, cfg)
+        promoted, reason = gate(result, inc_bench, cfg, state["rounds"][0]["benchmark"]["agreement"])
         state["rounds"].append({"round": r, "adapter": str(rdir / ADAPTER), "parent": state["incumbent"],
                                 "collector": collector["round"],
                                 "selected": counts, "counterfactual": cf_summary, "train_samples": len(dataset),

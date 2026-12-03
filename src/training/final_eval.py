@@ -20,13 +20,21 @@ SUMMARY_FILE = "final.json"
 REPORT_FILE = "final.md"
 
 
-def evaluate(cfg: TrainingConfig, models: dict[str, Path | None], episodes: EpisodeSet, out_dir: Path,
-             progress=print) -> dict[str, Any]:
-    """``models``: name -> adapter (``None``: the experts).  Resumable (finished episodes are kept)."""
+def evaluate(cfg: TrainingConfig, models: dict[str, Path | str | None], episodes: EpisodeSet, out_dir: Path,
+             progress=print, only: list[str] | None = None) -> dict[str, Any]:
+    """``models``: name -> adapter (``None``: the experts, ``BASE_MODEL``: the base model alone).
+
+    ``only``: a subset of the scenarios of the config (e.g. the base model on the lane merge alone); use an
+    ``out_dir`` of its own, since the per-model results are cached there.  Resumable (finished episodes are kept)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    scenarios = {name: episodes for name in cfg.benchmark.scenarios}
-    run_cfg = cfg.model_copy(update={"benchmark": cfg.benchmark.model_copy(update={"scenarios": scenarios})})
+    unknown = set(only or ()) - set(cfg.benchmark.scenarios)
+    if unknown:
+        raise ValueError(f"scenarios {sorted(unknown)} not in the config ({sorted(cfg.benchmark.scenarios)})")
+    scenarios = {name: episodes for name in cfg.benchmark.scenarios if not only or name in only}
+    # closed loop only: the open loop of the models is in the loop benchmark and in scripts/eval_benchmark.py
+    run_cfg = cfg.model_copy(update={"benchmark": cfg.benchmark.model_copy(
+        update={"scenarios": scenarios, "open_loop_samples": 0})})
     results = {}
     for name, adapter in models.items():
         progress(f"final evaluation: {name} ({adapter or 'expert policies'})")
@@ -43,7 +51,9 @@ def evaluate(cfg: TrainingConfig, models: dict[str, Path | None], episodes: Epis
 def _model_summary(closed_loop: dict[str, Any]) -> dict[str, Any]:
     o = closed_loop["overall"]
     out = {k: o.get(k) for k in ("episodes", "agent_collisions", "teleports", "task_failures", "agreement", "score")}
-    out["scenarios"] = {name: {"kpi": s["kpi"], "kpi_median": s["kpi_median"]}
+    out["scenarios"] = {name: {"kpi": s["kpi"], "kpi_median": s["kpi_median"],
+                               **{k: s.get(k) for k in ("agent_collisions", "task_failures", "agreement", "decisions")},
+                               "per_episode": s.get("per_episode", {})}
                         for name, s in closed_loop["scenarios"].items()}
     return out
 
@@ -69,7 +79,9 @@ def _fmt(x: Any, digits: int = 2) -> str:
 
 def report(summary: dict[str, Any]) -> str:
     ep = summary["episodes"]
-    lines = [f"# Final evaluation ({ep['nominal']} nominal + {ep['random']} random episodes per scenario, "
+    isolated = ep.get("isolated") or []
+    iso = f" + {len(isolated)} with one edge case ({', '.join(isolated)})" if isolated else ""
+    lines = [f"# Final evaluation ({ep['nominal']} nominal{iso} + {ep['random']} random episodes per scenario, "
              f"seeds from {ep['seed_start']})", ""]
     for scenario in summary["scenarios"]:
         kpis = list(KPIS.get(scenario, {}))
@@ -81,8 +93,10 @@ def report(summary: dict[str, Any]) -> str:
             if s is None:
                 continue
             cells = [f"{_fmt(s['kpi'].get(k))} ({_fmt(s['kpi_median'].get(k))})" for k in kpis]
-            lines.append(f"| {name} | {r['agent_collisions']} | {r['task_failures']} | {_fmt(r['agreement'], 3)} | "
-                         + " | ".join(cells) + " |")
+            own = {k: s.get(k, r.get(k)) for k in ("agent_collisions", "task_failures", "agreement")}  # per scenario
+            lines.append(f"| {name} | {own['agent_collisions']} | {own['task_failures']} | "
+                         f"{_fmt(own['agreement'], 3)} | " + " | ".join(cells) + " |")
+        lines += _episode_table(summary, scenario, kpis)
         lines += ["", "Paired differences (candidate - reference, same seeds): mean [95 % interval], median, "
                   "episodes where the candidate is better / worse.", "",
                   "| candidate | reference | KPI | mean [95 %] | median | better / worse |", "|---" * 6 + "|"]
@@ -94,3 +108,18 @@ def report(summary: dict[str, Any]) -> str:
                          f"[{d['ci_low']:+.2f}, {d['ci_high']:+.2f}] | {d['median']:+.2f} | {better} / {worse} |")
         lines.append("")
     return "\n".join(lines)
+
+
+def _episode_table(summary: dict[str, Any], scenario: str, kpis: list[str]) -> list[str]:
+    """Every episode with its edge cases, model by model (when the scenario has more than one episode)."""
+    rows = [(name, ep_id, e) for name, r in summary["results"].items()
+            for ep_id, e in sorted(r["scenarios"].get(scenario, {}).get("per_episode", {}).items())]
+    if len({ep_id for _, ep_id, _ in rows}) < 2:
+        return []
+    lines = ["", "Per episode.", "", "| episode | edge cases | model | agent collisions | task failures | "
+             + " | ".join(kpis) + " |", "|---" * (5 + len(kpis)) + "|"]
+    for name, ep_id, e in sorted(rows, key=lambda x: (x[1], list(summary["results"]).index(x[0]))):
+        lines.append(f"| {ep_id} | {', '.join(e.get('edge_cases') or []) or '-'} | {name} | "
+                     f"{e.get('agent_collisions')} | {e.get('task_failures')} | "
+                     + " | ".join(_fmt(e.get(k)) for k in kpis) + " |")
+    return lines

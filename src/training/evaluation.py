@@ -30,13 +30,26 @@ from src.training.controller import LEARNER_FILE, LearnerStep, read_learner
 KPIS = {
     "lane_merge": {"merge_completion_rate": True, "forced_stops_on_accel_lane": False, "mean_speed_ms": True,
                    "stopped_vehicle_time_s": False, "time_loss_s": False},
-    "unsignalized_intersection": {"mean_agent_delay_s": False, "near_misses": False},
+    "unsignalized_intersection": {"time_loss_s": False, "mean_delay_s": False, "mean_agent_delay_s": False,
+                                  "near_misses": False},
     "adaptive_convoy": {"gap_error_rms_m": False, "min_intra_platoon_gap_m": True},
 }
 
 
 # Scenario metrics counting agents that did not complete their task: scenario -> metric names
-TASK_FAILURES = {"lane_merge": ("merges_failed", "merges_pending")}
+TASK_FAILURES = {
+    "lane_merge": ("merges_failed", "merges_pending"),
+    "unsignalized_intersection": ("agents_unfinished", "agents_teleported"),  # never crossed, or teleported
+    "adaptive_convoy": ("join_failed",),  # the vehicle asking to join never became a follower
+}
+
+
+def higher_is_better(kpi: str) -> bool:
+    """Direction of a scenario KPI (the same in every scenario that reports it)."""
+    for kpis in KPIS.values():
+        if kpi in kpis:
+            return kpis[kpi]
+    raise KeyError(f"unknown KPI {kpi!r}: not in evaluation.KPIS")
 
 
 def _signature(messages: list[dict[str, Any]]) -> Counter:
@@ -49,7 +62,8 @@ def compare(expert: dict[str, Any], decision: dict[str, Any] | None, tolerance: 
         return {"maneuver": False, "agrees": False, "messages": False}
     same = decision.get("maneuver") == expert["maneuver"]
     a, b = decision.get("target_speed"), expert["target_speed"]
-    speed_ok = (a is None) == (b is None) and (a is None or abs(float(a) - b) <= tolerance)
+    numeric = isinstance(a, (int, float)) and not isinstance(a, bool)  # e.g. "27.78 m/s" is not a valid speed
+    speed_ok = (a is None) == (b is None) and (a is None or (numeric and abs(float(a) - b) <= tolerance))
     messages = decision.get("messages") if isinstance(decision.get("messages"), list) else []
     messages_ok = _signature([m for m in messages if isinstance(m, dict)]) == _signature(expert["messages"])
     return {"maneuver": same, "agrees": same and speed_ok, "messages": messages_ok}

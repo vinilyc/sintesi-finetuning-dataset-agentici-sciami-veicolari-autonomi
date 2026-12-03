@@ -148,7 +148,8 @@ class ConvoyAgent(VehicleAgent):
 
         lead = nearest(p, Relation.LEAD)
         if not emergency and lead is not None and lead.ttc is not None and lead.ttc < 5.0 and lead.closing_speed > 2.0:
-            rb.escalate(RiskLevel.HIGH, f"{lead.id} ahead is much slower (closing at {lead.closing_speed:.1f} m/s)")
+            rb.escalate(RiskLevel.HIGH, f"{lead.id} ahead is much slower (closing at {lead.closing_speed:.1f} m/s, "
+                                        f"more than 2 m/s, TTC {lead.ttc:.1f}s, below 5 s)")
             recommended = max(0.0, lead.speed - 1.0)
             rb.option(Maneuver.DECELERATE, recommended, 8,
                       note=f"Brake early for the slow vehicle {lead.id} and protect the whole platoon.")
@@ -208,13 +209,18 @@ class ConvoyAgent(VehicleAgent):
         gap = gap_of(lead)
         desired = self.profile.min_gap + headway * v
         a_pred = float(pred.content.get("accel", 0.0)) if mode == "CACC" else 0.0
-        accel = K_GAP * (gap - desired) + K_SPEED * (lead.speed - v) + a_pred
-        accel = max(-MAX_DECEL, min(MAX_ACCEL, accel))
+        raw = K_GAP * (gap - desired) + K_SPEED * (lead.speed - v) + a_pred
+        accel = max(-MAX_DECEL, min(MAX_ACCEL, raw))
         target = max(0.0, min(p.road.speed_limit, v + accel))
         rb.observe(
-            f"Gap to {lead.id}: {gap:.1f} m, desired {desired:.1f} m ({mode}, headway {headway:.1f}s); "
-            f"relative speed {lead.speed - v:+.1f} m/s."
+            f"Gap to {lead.id}: {gap:.1f} m, desired {self.profile.min_gap:g} + {headway:.2f} x {v:.1f} = "
+            f"{desired:.1f} m ({mode}, headway {headway:.2f}s); relative speed {lead.speed - v:+.1f} m/s."
         )
+        clipped = "" if accel == raw else f", limited to {accel:+.2f}"
+        rb.check(f"{mode} law: a = {K_GAP:g} x ({gap:.1f} - {desired:.1f}) + {K_SPEED:g} x ({lead.speed - v:+.1f})"
+                 f"{f' {chr(43) if a_pred >= 0 else chr(45)} {abs(a_pred):.2f} (its acceleration)' if mode == 'CACC' else ''}"
+                 f" = {raw:+.2f} m/s^2{clipped}; "
+                 f"target speed {v:.1f} {chr(43) if accel >= 0 else chr(45)} {abs(accel):.2f} x 1 s = {target:.1f} m/s.")
         if gap < safe_gap(v, lead.speed, self.profile) * 0.5:
             rb.escalate(RiskLevel.HIGH, f"gap to {lead.id} is less than half of the safe gap")
         if cut_in and min(target, lead.speed) < v:
@@ -250,9 +256,11 @@ class ConvoyAgent(VehicleAgent):
             car_following_options(p, rb, self.profile, cruise_speed(p, self.profile))
             return
 
-        if leader_state is not None and "members" in leader_state.content:
+        if leader_state is not None and self.id in leader_state.content.get("members", ()):
             self.memory.facts["members"] = list(leader_state.content["members"])
-        elif not self.members:
+        elif self.id not in self.members:
+            # the freshest leader state may predate the acceptance (sent before it, or the newer one was lost):
+            # the member list of the ACCEPT already has me
             self.memory.facts["members"] = list(reply.content["members"])
         tail_id = self.members[self.members.index(self.id) - 1]
         rb.recall(f"{self.leader_id} accepted me: I must take position behind {tail_id}.")
@@ -280,10 +288,11 @@ class ConvoyAgent(VehicleAgent):
 
         if gap < needed:
             rb.option(Maneuver.DECELERATE, max(0.0, min(v - 0.5, tail_speed - 3.0)), 6,
-                      note=f"Fall back to get a safe gap of {needed:.0f} m behind {tail_id}.")
+                      note=f"Fall back: my gap behind {tail_id} ({gap:.1f} m) is below the safe gap of {needed:.1f} m.")
         elif gap > needed + 25.0:
             rb.option(Maneuver.ACCELERATE, max(v + 1.0, min(p.road.speed_limit, tail_speed + 3.0)), 6,
-                      note=f"Catch up with {tail_id} before moving into the platoon lane.")
+                      note=f"Catch up with {tail_id} ({gap:.1f} m ahead, more than the safe gap {needed:.1f} m + 25 m) "
+                           "before moving into the platoon lane.")
         else:
             follow_ok = right_follow is None or gap_of(right_follow) >= safe_gap(right_follow.speed, v, self.profile)
             lead_ok = right_lead is None or right_lead.id == tail_id or gap_of(right_lead) >= needed

@@ -7,6 +7,8 @@ Examples:
     python scripts/self_improve.py --rounds 1
     python scripts/self_improve.py --workers 3     # episodes in parallel (one model copy each on the GPU)
     python scripts/self_improve.py --max-batch 8 --gpu-memory-fraction 0.8   # 8 GB GPU on Windows
+    python scripts/self_improve.py --config configs/training_adaptive_convoy.yaml \\
+        --report-dir reports/training/adaptive_convoy   # one scenario, report kept apart
 """
 
 from __future__ import annotations
@@ -31,6 +33,9 @@ def main() -> None:
     parser.add_argument("--max-batch", type=int, help="override inference.max_batch (GPU memory of the decoder)")
     parser.add_argument("--gpu-memory-fraction", type=float,
                         help="override inference.gpu_memory_fraction (cap of the allocator per process)")
+    parser.add_argument("--report-dir", type=Path, default=PROJECT_ROOT / "reports" / "training",
+                        help="where report.md, metrics.json and the figures are written (default: the DVC "
+                             "output reports/training; use another folder for loops outside DVC)")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
@@ -48,7 +53,7 @@ def main() -> None:
         print(f"round {r['round']}: score {b['score']}, agreement {b['agreement']}, "
               f"agent collisions {b['agent_collisions']}, {'promoted' if r['promoted'] else 'rejected'}")
     print(f"incumbent: round {state['incumbent']}")
-    report = PROJECT_ROOT / "reports" / "training"
+    report = args.report_dir if args.report_dir.is_absolute() else PROJECT_ROOT / args.report_dir
     write_report(PROJECT_ROOT / cfg.loop.root, report)
     print(f"report: {report / 'report.md'}")
 

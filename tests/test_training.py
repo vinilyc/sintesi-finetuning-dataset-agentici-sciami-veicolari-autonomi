@@ -1,4 +1,4 @@
-"""Unit tests of Phase 3: decoding, closed-loop controller, agreement, selection, curriculum."""
+"""Unit tests of the training: decoding, closed-loop controller, agreement, selection, curriculum."""
 
 from __future__ import annotations
 
@@ -47,6 +47,19 @@ def test_static_decoder_equals_greedy_generate(tiny_model):
         ref = reference.generate(torch.tensor([prompt]), max_new_tokens=12, do_sample=False, eos_token_id=95,
                                  pad_token_id=0)[0, len(prompt):].tolist()
         assert out == ref[:len(out)] and (len(out) == 12 or ref[len(out)] == 95)
+
+
+
+def test_single_bucket_pads_every_batch_to_max_batch(tiny_model):
+    """One static cache (models without grouped K/V heads): same tokens, a single slot of max_batch rows."""
+    reference = GraphDecoder(copy.deepcopy(tiny_model), eos_ids=[95], pad_id=0, cache_len=64, max_new_tokens=8,
+                             max_batch=4)
+    single = GraphDecoder(tiny_model, eos_ids=[95], pad_id=0, cache_len=64, max_new_tokens=8, max_batch=4,
+                          single_bucket=True)
+    assert reference.buckets == [1, 2, 4] and single.buckets == [4]
+    rng = random.Random(2)
+    prompts = [[rng.randrange(1, 95) for _ in range(n)] for n in (6, 11)]
+    assert single.generate(prompts) == reference.generate(prompts) and list(single._slots) == [4]
 
 
 def test_gqa_attention_equals_sdpa_with_repeated_heads():
@@ -152,6 +165,7 @@ def test_agreement_requires_maneuver_speed_and_messages():
     assert compare(expert, same, 1.0) == {"maneuver": True, "agrees": True, "messages": True}
     assert not compare(expert, {**same, "target_speed": 22.0}, 1.0)["agrees"]
     assert not compare(expert, {**same, "messages": []}, 1.0)["messages"]
+    assert not compare(expert, {**same, "target_speed": "27.78 m/s"}, 1.0)["agrees"]  # text, not a number
     assert compare(expert, None, 1.0) == {"maneuver": False, "agrees": False, "messages": False}
 
 
@@ -174,8 +188,9 @@ def test_curriculum_favours_edge_cases_with_more_failures():
     assert 0.1 < sum(s.kind == "nominal" for s in specs) / 200 < 0.3
 
 
-def test_training_config_loads_and_benchmark_is_disjoint_from_rollouts():
-    cfg = load_training_config(CONFIG_DIR / "training.yaml")
+@pytest.mark.parametrize("name", sorted(p.name for p in CONFIG_DIR.glob("training*.yaml")))
+def test_training_config_loads_and_benchmark_is_disjoint_from_rollouts(name):
+    cfg = load_training_config(CONFIG_DIR / name)
     bench = {(s.scenario, s.seed) for s in cfg.benchmark.specs()}
     ro = cfg.loop.rollout
     for r in range(1, cfg.loop.rounds + 1):

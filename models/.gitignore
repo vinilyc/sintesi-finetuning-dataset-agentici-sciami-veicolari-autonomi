@@ -1,2 +1,3 @@
-/round_00
-/round_00_v*
+# adapters and checkpoints stay out of git (trained locally or on the GPU server)
+/*
+!/.gitignore

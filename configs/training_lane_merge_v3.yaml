@@ -1,4 +1,4 @@
-# Phase 3 - lane-merge self-improvement on dataset 1.6.0 (expert protocol 3.0): round 0 fine-tuned on the
+# Lane-merge self-improvement on dataset 1.6.0 (expert protocol 3.0): round 0 fine-tuned on the
 # rebuilt dataset, then DAgger rounds as in configs/training_lane_merge.yaml, with the 48-episode benchmark
 # of configs/training_lane_merge_cf.yaml (less noise in the gate).  Run:
 # python scripts/train_sft.py --config configs/training_lane_merge_v3.yaml && python scripts/self_improve.py --config configs/training_lane_merge_v3.yaml
@@ -15,7 +15,7 @@ lora:
   dropout: 0.05
   target_modules: all-linear
 
-sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+sft:                          # round 0: supervised fine-tuning on the synthetic dataset
   data: data/processed
   out: models/round_00
   epochs: 1

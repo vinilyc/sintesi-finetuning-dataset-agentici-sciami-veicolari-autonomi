@@ -1,4 +1,4 @@
-"""End-to-end test of the Phase 2 pipeline on a tiny plan: generate -> build -> quality metrics."""
+"""End-to-end test of the dataset pipeline on a tiny plan: generate -> build -> quality metrics."""
 
 import json
 

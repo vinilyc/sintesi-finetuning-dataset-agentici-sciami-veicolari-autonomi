@@ -27,6 +27,28 @@ TTC_THRESHOLDS = (
 )
 
 
+MAX_NAMES = 3  # vehicle ids written in one reasoning sentence; the others are counted
+
+
+def name_list(ids: list[str], limit: int = MAX_NAMES) -> str:
+    """``a, b, c and 4 others``: long id lists in a reasoning step make a model loop while it writes them."""
+    ids = list(dict.fromkeys(ids))
+    if len(ids) <= limit:
+        return ", ".join(ids[:-1]) + (" and " if len(ids) > 1 else "") + ids[-1] if ids else ""
+    rest = len(ids) - limit
+    return ", ".join(ids[:limit]) + f" and {rest} other{'s' if rest > 1 else ''}"
+
+
+def ttc_band(ttc: float) -> str:
+    """The TTC interval that sets the risk level, written out so that the level follows from the number."""
+    low = 0.0
+    for threshold, _ in TTC_THRESHOLDS:
+        if ttc < threshold:
+            return f"below {threshold:g} s" if low == 0.0 else f"between {low:g} and {threshold:g} s"
+        low = threshold
+    return f"above {low:g} s"
+
+
 def risk_from_ttc(ttc: float | None) -> RiskLevel:
     if ttc is None:
         return RiskLevel.NONE
@@ -57,7 +79,7 @@ def assess_risk(perception: Perception) -> RiskAssessment:
     if critical is not None and risk.level != RiskLevel.NONE:
         risk.factors.append(
             f"TTC {critical.ttc:.1f}s with {critical.id} ({critical.relation.value}, "
-            f"closing at {critical.closing_speed:.1f} m/s)"
+            f"closing at {critical.closing_speed:.1f} m/s), {ttc_band(critical.ttc)}"
         )
     if risk.min_gap is not None and risk.min_gap < 3.0:
         risk.level = max_risk(risk.level, RiskLevel.MEDIUM)
@@ -65,7 +87,7 @@ def assess_risk(perception: Perception) -> RiskAssessment:
             side = "left" if closest.relation.value.startswith("left") else "right"
             risk.factors.append(f"{closest.id} is alongside me in the {side} lane")
         else:
-            risk.factors.append(f"very small gap of {risk.min_gap:.1f} m")
+            risk.factors.append(f"very small gap of {risk.min_gap:.1f} m to {closest.id} (below 3 m)")
     return risk
 
 
@@ -95,6 +117,10 @@ class ReasoningBuilder:
 
     def communicate(self, text: str) -> None:
         self._add(ReasoningKind.COMMUNICATE, text)
+
+    def check(self, text: str) -> None:
+        """A comparison or a computation on the perceived values (an ``assess_risk`` step)."""
+        self._add(ReasoningKind.ASSESS_RISK, text)
 
     def assess(self, risk: RiskAssessment) -> None:
         self.risk = risk
@@ -132,11 +158,11 @@ class ReasoningBuilder:
         if not feasible:
             raise RuntimeError("policy produced no feasible option")
         best = feasible[0]
-        summary = ", ".join(
-            f"{o.maneuver.value}{'' if o.feasible else ' (infeasible)'}={o.utility:g}"
-            for o in sorted(options, key=lambda o: o.utility, reverse=True)
-        )
-        self._add(ReasoningKind.CONSIDER_OPTIONS, f"Options and utilities: {summary}.")
+        # The utilities are rule priorities, not values computed from the scene: the trace lists the options in
+        # priority order (the first feasible one is chosen) without the numbers, which a model could only memorise.
+        ranked = sorted(options, key=lambda o: o.utility, reverse=True)
+        summary = ", ".join(f"{o.maneuver.value}{'' if o.feasible else ' (not feasible)'}" for o in ranked)
+        self._add(ReasoningKind.CONSIDER_OPTIONS, f"Options in order of priority: {summary}.")
         speed = "" if best.target_speed is None else f" with target speed {best.target_speed:.1f} m/s"
         self._add(ReasoningKind.DECIDE, f"Decision: {best.maneuver.value}{speed}. {best.note}".strip())
         if len(feasible) == 1:

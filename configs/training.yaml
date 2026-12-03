@@ -1,4 +1,4 @@
-# Phase 3 - fine-tuning (O5) and closed-loop self-improvement of the decision model.
+# Fine-tuning (O5) and closed-loop self-improvement of the decision model.
 # Params file of the DVC stages `train`, `benchmark` and `self_improve` (dvc.yaml).
 version: 1.0.0
 
@@ -13,7 +13,7 @@ lora:
   dropout: 0.05
   target_modules: all-linear
 
-sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+sft:                          # round 0: supervised fine-tuning on the synthetic dataset
   data: data/processed
   out: models/round_00
   epochs: 1

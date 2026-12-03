@@ -211,6 +211,15 @@ def test_agent_ignores_non_conflicting_claims(rng):
     assert reasoning.decision == Maneuver.PROCEED
 
 
+def test_agent_discards_malformed_claims(rng):
+    """A fine-tuned model may send a claim with an origin that is not an arm (round 0: 0.0): the receiver ignores it."""
+    agent = IntersectionAgent(descriptor("ag_N_0", Role.CROSSING), rng, "N", "S")
+    bad = [_claim_msg("ag_E_0", 0.0, "W", 0.5, committed=True), _claim_msg("ag_W_0", "W", "E", "soon")]
+    reasoning, _ = agent.step(_approach(40.0, bad))
+    assert reasoning.decision == Maneuver.PROCEED
+    assert any("Active crossing claims: 0" in s.text for s in reasoning.steps)
+
+
 def test_queued_vehicle_follows_its_leader(rng):
     agent = IntersectionAgent(descriptor("ag_N_1", Role.CROSSING), rng, "N", "S")
     lead = neighbor("ag_N_0", Relation.LEAD, 4.0, 0.0, ego_speed=0.5).model_copy(update={"lane_id": "in_N_0"})
@@ -277,7 +286,7 @@ def test_follower_uses_cacc_with_fresh_v2v(rng):
 
 def test_follower_falls_back_to_acc_without_v2v(rng):
     reasoning, _ = _follower(rng).step(_convoy_perception(neighbor("ag_pl_0", Relation.LEAD, 17.0, 25.0, 25.0), []))
-    assert any("ACC, headway 1.2s" in s.text for s in reasoning.steps)
+    assert any("ACC, headway 1.20s" in s.text for s in reasoning.steps)
 
 
 def test_follower_opens_gap_on_cut_in(rng):

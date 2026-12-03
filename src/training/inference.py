@@ -32,6 +32,7 @@ from transformers.integrations.sdpa_attention import sdpa_attention_forward
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask
 
 from src.training.config import InferenceSettings
+from src.training.models import load_causal_lm, stop_token_ids
 
 NEG = -1e9  # additive mask value of hidden positions (finite: no NaN for fully masked padding rows)
 GQA_ATTENTION = "gqa_additive"
@@ -81,7 +82,7 @@ class _Slot:
 
 class GraphDecoder:
     def __init__(self, model, eos_ids: list[int], pad_id: int, cache_len: int, max_new_tokens: int,
-                 max_batch: int, use_graphs: bool = True) -> None:
+                 max_batch: int, use_graphs: bool = True, single_bucket: bool = False) -> None:
         model.set_attn_implementation(GQA_ATTENTION)
         self.model = model
         self.eos = torch.tensor(eos_ids, device=model.device)
@@ -90,7 +91,8 @@ class GraphDecoder:
         self.max_new = max_new_tokens
         self.max_batch = max_batch
         self.use_graphs = use_graphs and model.device.type == "cuda"
-        self.buckets = [b for b in (1, 2, 4, 8, 16, 32, 64) if b < max_batch] + [max_batch]
+        self.buckets = [] if single_bucket else [b for b in (1, 2, 4, 8, 16, 32, 64) if b < max_batch]
+        self.buckets.append(max_batch)  # a partial batch is padded to the next bucket
         self.lengths = [n for n in (512, 1024, 2048, 4096, 8192) if n < cache_len] + [cache_len]
         self._slots: dict[int, _Slot] = {}
 
@@ -209,20 +211,26 @@ class DecisionModel:
 
     def __init__(self, base: str, adapter: str | Path | None, settings: InferenceSettings,
                  device: str = "cuda", use_graphs: bool = True) -> None:
+        from peft import PeftModel
+
         self.name = str(adapter) if adapter else base
         self.tokenizer = AutoTokenizer.from_pretrained(adapter or base)
-        model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16, attn_implementation="sdpa")
-        if adapter:
-            from peft import PeftModel
-
-            model = PeftModel.from_pretrained(model, str(adapter)).merge_and_unload()
         if settings.gpu_memory_fraction is not None and device.startswith("cuda") and torch.cuda.is_available():
             torch.cuda.set_per_process_memory_fraction(settings.gpu_memory_fraction)
-        self.model = model.to(device).eval()
+        if settings.quantization == "nf4":  # 4-bit base as in QLoRA training, adapter kept unmerged
+            model = load_causal_lm(base, "nf4")
+            if adapter:
+                model = PeftModel.from_pretrained(model, str(adapter))
+            self.model = model.eval()
+        else:
+            model = load_causal_lm(base)
+            if adapter:
+                model = PeftModel.from_pretrained(model, str(adapter)).merge_and_unload()
+            self.model = model.to(device).eval()
         tok = self.tokenizer
-        eos = {tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")} - {None}
-        self.decoder = GraphDecoder(self.model, sorted(eos), tok.pad_token_id or tok.eos_token_id,
-                                    settings.cache_len, settings.max_new_tokens, settings.max_batch, use_graphs)
+        self.decoder = GraphDecoder(self.model, stop_token_ids(tok, self.model), tok.pad_token_id or tok.eos_token_id,
+                                    settings.cache_len, settings.max_new_tokens, settings.max_batch,
+                                    use_graphs and settings.cuda_graphs, settings.single_bucket)
 
     def encode(self, messages: list[dict[str, str]]) -> list[int]:
         return self.tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=True,

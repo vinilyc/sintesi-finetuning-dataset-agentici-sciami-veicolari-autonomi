@@ -1,0 +1,59 @@
+# O5, third fine-tuning of Phi-3-mini (v3) after the errors of v2 (models/phi3_cot_v2_round_00) on the held-out
+# question types of the domain benchmark (S2, S4, T3, T4, T5: at chance on S2, S4, T5):
+# * on a question it had never seen, v2 either fell back to the driving reasoning or applied the procedure of a
+#   trained type (S4: "the lane is free" -> "no", copying the polarity of T1) -> every answer now opens with
+#   "[observe] Asked: ..." (the criterion of the question), so the steps depend on the question;
+# * it had never seen the elementary operations that those types compose (which arm is on my right, in which lane
+#   is a vehicle, distance in 3 s with the acceleration...) -> 7 primitive question types, training only
+#   (src/dataset/qa.py, data/qa2, dataset qa 2.0.0).  The held-out types stay out of training: the benchmark
+#   measures whether the model composes the primitives on questions it has never seen.
+# Same decisions (12 000, dataset 1.7.0), LoRA settings and bf16 as v2: the only change is the question-answering
+# set, so the difference v3 - v2 is due to it.  ~21 000 samples x 1 epoch: ~21 h on the shared L40.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v3.yaml
+version: 3.0.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none          # bf16, as v2 (the 4-bit NF4 base degrades the v2 adapter: reports/benchmark/phi3_cot_v2_nf4)
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/processed
+  out: models/phi3_cot_v3_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (data/processed/cot, dataset 1.7.0), the same seeded subset as v2
+  extra:                       # + all the question answering of qa 2.0.0: S1, S3, T1, T2 (with twins) + P1-P7
+    - {path: data/qa2/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds for O5
+  root: runs/phi3_cot_v3
+  rounds: 0

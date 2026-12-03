@@ -347,7 +347,7 @@ classDiagram
     training_report ..> dataset_report
 ```
 
-`formats` è il punto d'incontro fra le fasi: lo stesso testo del prompt serve a costruire il dataset (fase 2), ad addestrare il modello e a interrogarlo in closed loop (fase 3), e per calcolare la distanza di sicurezza mostrata nel prompt usa la stessa `safe_gap()` delle policy esperte.
+`formats` è il punto d'incontro fra le fasi: lo stesso testo del prompt serve a costruire il dataset, ad addestrare il modello e a interrogarlo in closed loop (fase 3), e per calcolare la distanza di sicurezza mostrata nel prompt usa la stessa `safe_gap()` delle policy esperte.
 
 ### 2.4 Script
 

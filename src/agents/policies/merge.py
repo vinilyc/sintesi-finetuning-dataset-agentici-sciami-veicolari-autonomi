@@ -183,7 +183,9 @@ class MergeAgent(VehicleAgent):
         usable = ll is None or lf is None or gap_of(ll) + gap_of(lf) >= need_lead + need_follow
         d_crit = v**2 / (2 * self.profile.comfort_decel) + 15.0
         if d_end < d_crit:
-            rb.escalate(RiskLevel.HIGH, f"the acceleration lane ends in {d_end:.0f} m, close to my stopping distance")
+            rb.escalate(RiskLevel.HIGH, f"the acceleration lane ends in {d_end:.0f} m, less than my stopping distance "
+                                        f"plus 15 m ({v:.1f}^2 / (2 x {self.profile.comfort_decel:g}) + 15 = "
+                                        f"{d_crit:.0f} m)")
 
         request = self.memory.last_request_to(lf.id, Topic.MERGE_GAP) if lf else None
         reply = self.memory.reply_to(request)
@@ -217,7 +219,8 @@ class MergeAgent(VehicleAgent):
             note += ")" if ll or lf else ""
             note += ": merge now."
         else:
-            note = "The gap in the target lane is too small to merge safely."
+            short = ([f"front {gap_of(ll):.1f} m < {need_lead:.1f} m"] if not lead_ok else []) +                 ([f"rear {gap_of(lf):.1f} m < {need_follow:.1f} m"] if not follow_ok else [])
+            note = f"The gap in the target lane is too small to merge safely ({', '.join(short)})."
         merge_speed = max(v, min(cruise, ll.speed)) if ll else max(v, cruise)
         rb.option(Maneuver.CHANGE_LANE_LEFT, merge_speed, 10 + 8 * urgency, feasible=gap_ok, note=note)
 

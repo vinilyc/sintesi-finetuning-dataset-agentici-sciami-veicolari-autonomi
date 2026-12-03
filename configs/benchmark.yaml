@@ -1,0 +1,21 @@
+# O5: benchmarks of spatial/temporal reasoning (scripts/build_benchmark.py, scripts/eval_benchmark.py).
+# Tracked by DVC as the params file of the `benchmark` stage (dvc.yaml).
+version: 1.0.0
+
+domain:                        # questions on the scenes of the test episodes (src/benchmark/questions.py)
+  raw: data/raw
+  splits: data/splits/episodes.json
+  out: data/benchmarks/domain
+  seed: 42
+  per_type: 150                # split equally among the answer classes of the type
+  horizon: 3.0                 # [s] look-ahead of the T1/T4/T5 questions
+  max_per_agent: 2             # questions per vehicle and type in an episode (no near-duplicate frames)
+  tokenizer: microsoft/Phi-3-mini-4k-instruct
+  max_prompt_tokens: 3072      # Phi-3-mini-4k: 4096 context - 1024 tokens of answer (inference.max_new_tokens)
+
+evaluation:                    # scripts/eval_benchmark.py
+  out: reports/benchmark
+  action_samples: 600          # A = maneuver on the fixed test samples of the open-loop evaluation (seed 0)
+  action_file: data/benchmarks/action/samples.jsonl  # those 600 samples frozen from dataset 1.6.0: since 1.7.0
+                               # the redundancy filter keeps 0.7% different test samples
+  chunk: 64                    # answers written every chunk questions: an interrupted run resumes

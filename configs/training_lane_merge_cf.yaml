@@ -1,4 +1,4 @@
-# Phase 3 - lane-merge self-improvement beyond the expert: counterfactual relabeling of the rollout
+# Lane-merge self-improvement beyond the expert: counterfactual relabeling of the rollout
 # states (src/training/counterfactual.py) and a gate on the traffic time loss instead of the agreement
 # with the expert.  Starts from the incumbent of the lane-merge loop (dataset 1.5.0, round 5).
 # Run: python scripts/self_improve.py --config configs/training_lane_merge_cf.yaml
@@ -15,7 +15,7 @@ lora:
   dropout: 0.05
   target_modules: all-linear
 
-sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+sft:                          # round 0: supervised fine-tuning on the synthetic dataset
   data: data/processed
   out: models/round_00
   epochs: 1

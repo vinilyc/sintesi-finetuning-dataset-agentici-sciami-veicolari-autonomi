@@ -103,3 +103,44 @@ def test_lane_merge_runs_until_every_ramp_vehicle_has_merged(tmp_path):
     assert metrics["merges_pending"] == 0 and metrics["merges_failed"] == 0
     assert metrics["merge_completion_rate"] == 1.0 and metrics["merges_completed"] == metrics["ramp_vehicles"]
     assert 90.0 < sim_time < 180.0
+
+
+def test_scenario_reports_the_kpis_and_task_failures_of_the_benchmark(episode):
+    """The gate and the final evaluation read these metrics: every scenario must report them."""
+    from src.training.evaluation import KPIS, TASK_FAILURES
+
+    scenario, result, _ = episode
+    metrics = result.metadata.metrics["scenario"]
+    for key in (*KPIS[scenario.name], *TASK_FAILURES[scenario.name]):
+        assert key in metrics, key
+    for key in TASK_FAILURES[scenario.name]:
+        assert isinstance(metrics[key], int) and metrics[key] >= 0
+    if scenario.name == "adaptive_convoy":
+        assert metrics["join_failed"] == 0  # joined_at_s is set (test_scenario_specific_metrics)
+
+
+def test_intersection_runs_until_the_network_is_empty(tmp_path):
+    """Traffic arrives for 90 s: with a 180 s cap the episode ends once every vehicle has left the junction,
+    so the time loss and the delays count all of them and no agent is left unfinished."""
+    config = load_config("unsignalized_intersection")
+    config.simulation.duration = 180.0
+    result = EpisodeRunner(create_scenario(config, 9200, ()), tmp_path, until_finished=True).run()
+    m = result.metadata.metrics
+    assert 90.0 < m["sim_time_s"] < 180.0
+    assert m["vehicles_departed"] == m["vehicles_arrived"]
+    assert m["scenario"]["agents_unfinished"] == 0 and m["scenario"]["agents_teleported"] == 0
+    assert m["scenario"]["throughput"] == m["vehicles_arrived"] and m["scenario"]["time_loss_s"] > 0
+
+
+def test_joiner_keeps_its_acceptance_over_a_stale_leader_state(tmp_path):
+    """Benchmark seed 9320 (join_request): the freshest leader state the joiner held predated its acceptance and
+    lacked it, and the expert crashed looking itself up in that member list."""
+    from src.dataset.generation import EpisodeSpec
+
+    spec = EpisodeSpec("adaptive_convoy", 9320, "random")
+    config = load_config(spec.scenario)
+    config.simulation.duration = 120.0
+    scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
+    assert "join_request" in scenario.variant["edge_cases"]
+    metrics = EpisodeRunner(scenario, tmp_path, until_finished=True).run().metadata.metrics["scenario"]
+    assert metrics["joined_at_s"] is not None and metrics["join_failed"] == 0

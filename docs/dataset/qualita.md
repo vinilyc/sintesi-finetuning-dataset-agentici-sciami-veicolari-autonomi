@@ -1,4 +1,4 @@
-# Fase 2 — Qualità del dataset
+# Qualità del dataset
 
 > Obiettivo O4 della proposta: definire e applicare metriche di qualità (completezza, consistenza,
 > bilanciamento delle classi, realismo) e una pipeline di validazione e versionamento (DVC, schema validation).

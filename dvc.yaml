@@ -1,5 +1,5 @@
-# Phase 2 pipeline: generate (O3) -> build (O3) -> validate (O4).
-# Phase 3 pipeline: train (O5, round 0) -> self_improve (closed-loop rounds, benchmark, report).
+# Dataset pipeline: generate (O3) -> build (O3) -> validate (O4).
+# Training pipeline: train (O5, round 0) -> self_improve (closed-loop rounds, benchmark, report).
 # Run from the activated virtual environment:  dvc repro   (or: dvc repro validate)
 stages:
   generate:
@@ -32,6 +32,36 @@ stages:
       - data/processed
       - data/splits
 
+  qa:
+    cmd: python scripts/build_qa.py
+    deps:
+      - scripts/build_qa.py
+      - src/dataset/qa.py
+      - src/benchmark/questions.py
+      - src/dataset/formats.py
+      - data/raw
+      - data/splits
+    params:
+      - configs/dataset.yaml:
+          - qa
+    outs:
+      - data/qa
+
+  qa2:
+    cmd: python scripts/build_qa.py --section qa2
+    deps:
+      - scripts/build_qa.py
+      - src/dataset/qa.py
+      - src/benchmark/questions.py
+      - src/dataset/formats.py
+      - data/raw
+      - data/splits
+    params:
+      - configs/dataset.yaml:
+          - qa2
+    outs:
+      - data/qa2
+
   validate:
     cmd: python scripts/validate_dataset.py
     deps:
@@ -51,6 +81,20 @@ stages:
           cache: false
       - reports/quality/figures:
           cache: false
+
+  benchmark:
+    cmd: python scripts/build_benchmark.py
+    deps:
+      - scripts/build_benchmark.py
+      - src/benchmark/questions.py
+      - src/dataset/formats.py
+      - data/raw
+      - data/splits
+    params:
+      - configs/benchmark.yaml:
+          - domain
+    outs:
+      - data/benchmarks/domain
 
   train:
     cmd: python scripts/train_sft.py

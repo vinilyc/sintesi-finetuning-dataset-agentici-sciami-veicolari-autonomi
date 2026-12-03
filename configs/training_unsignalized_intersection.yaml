@@ -1,0 +1,74 @@
+# Self-improvement on the unsignalized intersection alone, with the method of configs/training_lane_merge_v3.yaml:
+# round 0 = the SFT adapter of dataset 1.6.0 (all three scenarios, reused, not retrained), DAgger rounds, gate on the
+# traffic time loss with the paired test on a 48-episode benchmark.  Run:
+# python scripts/self_improve.py --config configs/training_unsignalized_intersection.yaml \
+#     --report-dir reports/training/unsignalized_intersection
+version: 1.0.0
+
+model:
+  base: Qwen/Qwen2.5-0.5B-Instruct
+  format: instruct
+  max_length: 3072
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:                          # not run: round 0 is loop.init_adapter (models/round_00, dataset 1.6.0)
+  data: data/processed
+  out: models/round_00_unsignalized_intersection  # only if retrained: never overwrites models/round_00
+  epochs: 1
+  max_samples: 16000
+  learning_rate: 2.0e-4
+  batch_size: 4
+  grad_accum: 4
+  warmup_ratio: 0.03
+  seed: 42
+
+inference:
+  max_new_tokens: 192
+  max_batch: 16
+  cache_len: 4096             # congested intersections reach ~3.5k tokens (inbox + memory)
+  shield: true
+
+benchmark:
+  # cap: the traffic arrives for 90 s and an episode ends as soon as the network is empty, so every vehicle is
+  # counted (with the 120 s of the dataset up to 41 vehicles were still queued at the end, even with the expert)
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    unsignalized_intersection: {seed_start: 9200, nominal: 12, random: 36}   # 48 episodes, as for the lane merge
+
+loop:
+  root: runs/self_improve_unsignalized_intersection
+  init_adapter: models/round_00/adapter
+  rounds: 5
+  rollout:
+    duration: 180.0           # as in the benchmark
+    episodes_per_scenario: 9
+    seed_start: 5000          # round r uses seeds seed_start + 100 r + i
+    nominal_share: 0.2
+    collector: incumbent      # lane merge v3: collecting with a rejected model compounded its jams
+  selection:
+    keep_agreeing: 0.1
+    speed_tolerance: 1.0
+    failure_window: 3.0
+    failure_repeat: 3
+  finetune:
+    epochs: 1
+    learning_rate: 1.0e-4
+    replay_samples: 4000      # all three scenarios: the other two are not forgotten
+  gate:
+    max_collision_increase: 0
+    max_task_failure_increase: 0  # agents never crossed or teleported out of a jam
+    # time loss of all the vehicles (legacy included, queued ones included), not mean_agent_delay_s: that counts
+    # only the agents that arrived, so a model that blocks the junction or makes legacy vehicles wait looks better
+    criterion: kpi
+    kpi: time_loss_s
+    min_kpi_gain: 0.0
+    min_agreement: round_0    # floor fixed before any candidate is seen: the agreement of round 0
+    significance_z: 1.645     # one-sided 95 % on the paired per-episode difference
+    non_inferiority:
+      near_misses: 0.0        # a faster crossing may not come from riskier ones (paired, one-sided)

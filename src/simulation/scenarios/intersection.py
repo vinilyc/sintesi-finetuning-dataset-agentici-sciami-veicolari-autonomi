@@ -66,6 +66,10 @@ class UnsignalizedIntersectionScenario(Scenario):
         self._departed_at: dict[str, float] = {}
         self._delays: dict[str, float] = {}
         self._near_misses: set[tuple[str, str]] = set()
+        self._agents_departed: set[str] = set()
+        self._agents_crossed: set[str] = set()
+        self._agents_teleported: set[str] = set()
+        self._time_loss = 0.0
 
     def sample_variant(self) -> None:
         p, rng = self.params, self.rng
@@ -188,10 +192,22 @@ class UnsignalizedIntersectionScenario(Scenario):
         env = ctx.env
         for vid in env.departed:
             self._departed_at[vid] = env.time
+            if self.is_agent(vid):
+                self._agents_departed.add(vid)
         free_flow = 2 * self.params.arm_length / self.params.speed
         for vid in env.arrived:
             if vid in self._departed_at:
                 self._delays[vid] = max(0.0, env.time - self._departed_at[vid] - free_flow)
+        # the task of an agent is crossing the junction: done once it is on its exit arm (an agent still driving
+        # away when the episode is cut has crossed)
+        self._agents_crossed.update(v for v, s in env.states.items() if s.road.startswith("out_") and self.is_agent(v))
+        self._agents_teleported.update(v for v in env.teleported if self.is_agent(v))
+        # Time lost with respect to driving at the lane speed limit, integrated over every vehicle in the
+        # network at every step (as in the lane merge): unlike the delays above it also counts the vehicles
+        # still queued at the end and the legacy vehicles kept waiting by the agents.
+        dt = self.config.simulation.step_length
+        self._time_loss += sum(dt * max(0.0, 1.0 - s.speed / env.lane_speed(s.lane))
+                               for s in env.states.values() if s.lane)
         inside = [(vid, s) for vid, s in env.states.items() if s.road.startswith(":")]
         for i, (a, sa) in enumerate(inside):
             for b, sb in inside[i + 1:]:
@@ -207,4 +223,9 @@ class UnsignalizedIntersectionScenario(Scenario):
             "mean_agent_delay_s": round(sum(agent_delays) / len(agent_delays), 2) if agent_delays else None,
             "emergency_delay_s": round(delays["ag_emergency_0"], 2) if "ag_emergency_0" in delays else None,
             "near_misses": len(self._near_misses),
+            "time_loss_s": round(self._time_loss, 1),
+            # agents that did not complete the crossing: never reached their exit arm, or were teleported by
+            # SUMO out of a jam (time_to_teleport)
+            "agents_unfinished": len(self._agents_departed - self._agents_crossed),
+            "agents_teleported": len(self._agents_teleported),
         }

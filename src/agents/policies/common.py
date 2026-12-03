@@ -71,6 +71,18 @@ def describe_neighbor(n: NeighborObservation | None, label: str) -> str:
     return f"{label} {n.id} at {gap_of(n):.1f} m moving {n.speed:.1f} m/s"
 
 
+def compare(a: float, b: float) -> str:
+    """``<`` or ``>=`` between two values as printed with one decimal (``just below``/``just above`` on a tie)."""
+    if f"{a:.1f}" == f"{b:.1f}":
+        return "just below" if a < b else "just above"
+    return "<" if a < b else ">="
+
+
+def gap_check(n: NeighborObservation, gap: float, safe: float, what: str = "safe gap") -> str:
+    """``Gap to X: 23.8 m >= safe gap 16.0 m``: the comparison behind a car-following or gap decision."""
+    return f"Gap to {n.id}: {gap:.1f} m {compare(gap, safe)} {what} {safe:.1f} m"
+
+
 def emergency_option(p: Perception, rb: ReasoningBuilder, agent) -> bool:
     """Add an EMERGENCY_BRAKE option if a leader is on an imminent collision course.
 
@@ -92,26 +104,44 @@ def car_following_options(
     """Register the longitudinal options of plain car following towards ``cruise``."""
     v = p.ego.speed
     lead = nearest(p, Relation.LEAD)
-    if lead is not None and gap_of(lead) < safe_gap(v, lead.speed, profile):
+    safe = None if lead is None else safe_gap(v, lead.speed, profile)
+    if lead is not None:
+        rb.check(gap_check(lead, gap_of(lead), safe) + ".")
+    if lead is not None and gap_of(lead) < safe:
         target = max(0.0, min(cruise, lead.speed - 0.5))
         if target < v:
+            how = f"{lead.speed:.1f} - 0.5 = {target:.1f} m/s" if target < cruise else                 f"{target:.1f} m/s, my desired speed"
             rb.option(Maneuver.DECELERATE, target, base + 2,
-                      note=f"Gap to {lead.id} ({gap_of(lead):.1f} m) is below my safe gap; slow down.")
+                      note=f"The gap to {lead.id} is below my safe gap: slow down to {how}.")
         else:
             rb.option(Maneuver.MAINTAIN_SPEED, min(v, cruise), base + 2,
-                      note=f"Gap to {lead.id} is short but it is faster than me: keep my speed and let it grow.")
+                      note=f"Gap to {lead.id} is short but it is faster than me ({lead.speed:.1f} vs {v:.1f} m/s): "
+                           "keep my speed and let it grow.")
         return
     # Behind a slower leader the surplus gap is closed gradually: the leader caps the target speed.
-    target = cruise if lead is None else min(cruise, lead.speed + (gap_of(lead) - safe_gap(v, lead.speed, profile))
-                                             / GAP_CLOSING_TIME)
+    target = cruise if lead is None else min(cruise, lead.speed + (gap_of(lead) - safe) / GAP_CLOSING_TIME)
     if target < cruise:
-        up = f"{lead.id} is {gap_of(lead):.1f} m ahead at {lead.speed:.1f} m/s: close up towards my safe gap."
-        down = f"Closing on {lead.id} ({gap_of(lead):.1f} m ahead at {lead.speed:.1f} m/s): adapt my speed."
+        rb.check(f"Following {lead.id}: target speed = its speed + (gap - safe gap) / {GAP_CLOSING_TIME:g} s = "
+                 f"{lead.speed:.1f} + ({gap_of(lead):.1f} - {safe:.1f}) / {GAP_CLOSING_TIME:g} = {target:.1f} m/s, "
+                 f"below my desired speed {cruise:.1f} m/s.")
+        up = f"Speed up to {target:.1f} m/s to close up on {lead.id} towards my safe gap."
+        down = f"Slow down to {target:.1f} m/s, the speed that keeps my safe gap to {lead.id}."
         keep = f"Follow {lead.id} at a steady speed."
     else:
-        up = "Free road ahead: reach the desired speed."
-        down = "Above the desired speed: slow down."
+        if lead is None:
+            rb.check(f"No leader ahead: target speed = my desired speed {cruise:.1f} m/s.")
+        else:
+            free = lead.speed + (gap_of(lead) - safe) / GAP_CLOSING_TIME
+            rb.check(f"{lead.id} does not limit me: {lead.speed:.1f} + ({gap_of(lead):.1f} - {safe:.1f}) / "
+                     f"{GAP_CLOSING_TIME:g} = {free:.1f} m/s >= my desired speed {cruise:.1f} m/s, the target.")
+        up = f"{'Free road ahead' if lead is None else 'Enough room ahead'}: accelerate to my desired speed "              f"{cruise:.1f} m/s."
+        down = f"Above my desired speed: slow down to {cruise:.1f} m/s."
         keep = "Keep the current speed in lane."
+    if abs(v - target) > SPEED_BAND:
+        rb.check(f"My speed {v:.1f} m/s is {abs(v - target):.1f} m/s {'below' if v < target else 'above'} the "
+                 f"target {target:.1f} m/s (more than the {SPEED_BAND:g} m/s band).")
+    else:
+        rb.check(f"My speed {v:.1f} m/s is within {SPEED_BAND:g} m/s of the target {target:.1f} m/s.")
     if v < target - SPEED_BAND:
         rb.option(Maneuver.ACCELERATE, target, base + 1, note=up)
     elif v > target + SPEED_BAND:

@@ -1,73 +1,85 @@
-# Sintesi di dataset agentici per sciami veicolari autonomi
+# Sintesi e fine-tuning di dataset agentici per sciami veicolari autonomi
 
-Pipeline per generare tracce decisionali sintetiche (percezione → ragionamento → azione) di veicoli autonomi
-connessi che si coordinano via V2V in scenari simulati con SUMO, trasformarle in un dataset di fine-tuning
-(instruction-following e Chain-of-Thought) validato e versionato, e addestrare su di esso un modello linguistico
-piccolo che poi guida gli agenti nel simulatore e si migliora in closed loop.
+Tesi di laurea triennale in Ingegneria Informatica.
+
+Il progetto genera in simulazione (SUMO, con co-simulazione CARLA) tracce decisionali di veicoli autonomi connessi
+che si coordinano via V2V. Ogni traccia ha la forma percezione → ragionamento → azione. Le tracce diventano un
+dataset di fine-tuning validato e versionato. Su quel dataset si addestra un modello linguistico piccolo
+(Phi-3-mini). Il modello si valuta su un benchmark di ragionamento spaziale e temporale, e in simulazione mentre
+guida i veicoli.
+
+## Obiettivi della proposta e dove sono coperti
+
+| Obiettivo | Contenuto | Codice | Documentazione |
+|---|---|---|---|
+| O1–O2 | modello agentivo (percezione, memoria, ragionamento, V2V) e tre scenari di sciame con edge case | `src/agents`, `src/simulation` | [modello agentivo](docs/simulazione/modello_agentivo.md), [scenari](docs/simulazione/scenari.md) |
+| O3 | sintesi delle tracce, formati instruction-following e Chain-of-Thought, domande di addestramento | `src/dataset`, `scripts/generate_dataset.py`, `scripts/build_dataset.py`, `scripts/build_qa.py` | [sintesi del dataset](docs/dataset/sintesi_dataset.md) |
+| O4 | metriche di qualità (completezza, consistenza, bilanciamento, realismo), schema, versionamento DVC | `src/dataset/quality.py`, `scripts/validate_dataset.py`, `dvc.yaml` | [qualità](docs/dataset/qualita.md), [report](reports/quality/report.md) |
+| O5 | fine-tuning di Phi-3-mini (LoRA) e benchmark di ragionamento spaziale/temporale | `src/training`, `src/benchmark`, `scripts/train_sft.py`, `scripts/eval_benchmark.py` | [fine-tuning](docs/addestramento/fine_tuning.md), [benchmark](docs/addestramento/benchmark.md), [Phi-3 v2](docs/addestramento/phi3_v2.md), [Phi-3 v3](docs/addestramento/phi3_v3.md) |
+| O6 | agente che usa il modello in simulazione, valutazione in closed loop, UML, test | `src/training/controller.py`, `scripts/run_learned.py`, `scripts/final_eval.py`, `tests/` | [architettura e UML](docs/uml/architettura.md) |
+
+Il ciclo di auto-miglioramento in closed loop (DAgger, rietichettatura controfattuale), sperimentato con
+Qwen2.5-0.5B sulla fusione di corsie, è un'estensione oltre la proposta. È descritto in
+[fine_tuning.md](docs/addestramento/fine_tuning.md).
 
 ## Struttura
 
 ```
-src/agents/            modello dati (schema.py), agente astratto con memoria (base.py), ragionamento strutturato
-src/agents/policies/   policy esperte: merge, intersection, convoy
-src/simulation/        TraCI (sumo_env), sensori, canale V2V, runner degli episodi, metriche, co-simulazione CARLA
-src/simulation/scenarios/  i tre scenari di sciame + registro
-src/dataset/           Fase 2: piano di generazione, curation, formati, metriche di qualità, report
-src/training/          Fase 3: fine-tuning LoRA, inferenza veloce, controller, rollout, valutazione, ciclo di auto-miglioramento
-configs/scenarios/     parametri e probabilità degli edge case (YAML)
-configs/dataset.yaml   piano di generazione e curation (parametri DVC)
-configs/quality.yaml   soglie dei quality gate
-configs/training.yaml  modello, LoRA, inferenza, benchmark e ciclo di auto-miglioramento
-configs/training_lane_merge*.yaml  cicli sulla sola fusione di corsie (_cf: rietichettatura controfattuale; _v3: dataset 1.6.0)
-scripts/               run_scenario.py, generate/build/validate_dataset.py, train_sft.py, self_improve.py,
-                       counterfactual.py, final_eval.py, run_learned.py
-dvc.yaml               pipeline generate -> build -> validate -> train -> self_improve
-docs/phase1/           modello agentivo, scenari, diagrammi UML
-docs/phase2/           sintesi del dataset, metriche di qualità
-docs/phase3/           fine-tuning, auto-miglioramento, demo
-docs/schema/           JSON Schema dei record del dataset
-reports/quality/       report di qualità del dataset (report.md, metrics.json, figure)
-reports/training/      report del fine-tuning e dei round di auto-miglioramento
-tests/                 test unitari e di integrazione con SUMO
+src/agents/               modello dati (schema.py), agente con memoria (base.py), ragionamento strutturato
+src/agents/policies/      policy esperte dei tre scenari: fusione di corsie, incrocio, convoglio
+src/simulation/           SUMO via TraCI, sensori, canale V2V, runner degli episodi, metriche, co-simulazione CARLA
+src/simulation/scenarios/ i tre scenari e i loro edge case
+src/dataset/              generazione, curation, formati, domande di addestramento, metriche e report di qualità
+src/benchmark/            benchmark di dominio: domande spaziali e temporali, punteggio, test di McNemar
+src/training/             fine-tuning LoRA, inferenza, controller nel simulatore, rollout, valutazione, servizio HTTP
+configs/                  scenari, piano del dataset, soglie di qualità, benchmark, addestramento (un file per modello)
+scripts/                  punti di ingresso a riga di comando (uno per stage della pipeline)
+docs/                     documentazione per argomento: simulazione, dataset, addestramento, UML, JSON Schema
+reports/                  report di qualità del dataset, dell'addestramento e del benchmark
+tests/                    test unitari e di integrazione con SUMO (pytest)
+dvc.yaml                  pipeline riproducibile: generate → build → validate → qa, qa2 → benchmark → train → self_improve
 ```
+
+I dati (`data/`), i modelli (`models/`) e gli esperimenti (`runs/`) sono versionati con DVC o tenuti in locale.
+Non sono nel repository git.
 
 ## Requisiti
 
-Python 3.12 (`.venv`), SUMO ≥ 1.20 con `SUMO_HOME` impostata, dipendenze in `requirements.txt`. Per la Fase 3 una
-GPU CUDA (sviluppato su una RTX 3070 da 8 GB); per la demo 3D CARLA 0.9.15 (`configs/paths.yaml`) e un secondo
-ambiente Python 3.10 con il client della stessa versione:
+- Python 3.12, SUMO ≥ 1.20 con `SUMO_HOME` impostata, dipendenze in `requirements.txt`.
+- Per il fine-tuning, una GPU CUDA:
+  - Phi-3-mini in bf16: circa 14 GB, su una NVIDIA L40 condivisa;
+  - Phi-3-mini in 4 bit (QLoRA): entra negli 8 GB di una RTX 3070.
+- Per la demo 3D, CARLA 0.9.15 (`configs/paths.yaml`) e un ambiente Python 3.10 con il client della stessa
+  versione:
 
 ```powershell
 py -3.10 -m venv .venv-carla
 .venv-carla\Scripts\pip install carla==0.9.15 lxml
 ```
 
-## Uso rapido
+## Uso
 
 ```powershell
 .venv\Scripts\activate
-dvc repro validate                           # genera, cura e valida l'intero dataset
-dvc repro train                              # round 0: fine-tuning LoRA sul dataset
-dvc repro                                    # + ciclo di auto-miglioramento (benchmark, round, report)
-dvc metrics show                             # metriche di qualità e del modello
-python scripts\run_scenario.py lane_merge --episodes 3            # episodi singoli con le policy esperte
+dvc repro validate                                   # genera, cura e valida il dataset
+python scripts\build_qa.py --section qa2             # domande di addestramento con le primitive
+python scripts\build_benchmark.py                    # benchmark di dominio (episodi di test)
+python scripts\train_sft.py --config configs\training_phi3_v3.yaml
+python scripts\eval_benchmark.py --model-config configs\training_phi3_v3.yaml `
+    --adapter models\phi3_cot_v3_round_00\adapter --label phi3_cot_v3
+python scripts\compare_benchmark.py reports\benchmark\phi3_cot_v2 reports\benchmark\phi3_cot_v3
+python scripts\final_eval.py --config configs\training_phi3_v3.yaml --out runs\closed_loop `
+    --scenario unsignalized_intersection --model expert --model v3=models\phi3_cot_v3_round_00\adapter
+python scripts\run_scenario.py lane_merge --episodes 3            # episodi con le policy esperte
 python scripts\run_learned.py lane_merge --gui                    # il modello guida gli agenti in sumo-gui
 python scripts\run_learned.py lane_merge --carla                  # ... e in CARLA (CarlaUE4.exe avviato)
-python scripts\final_eval.py --config configs\training_lane_merge_v3.yaml --out runs\final_lane_merge `
-    --model expert --model round_00=models\round_00\adapter        # valutazione finale su 100 episodi con semi nuovi
-python -m pytest                             # test (-m "not sumo" per i soli unitari)
+python -m pytest                                     # test (-m "not sumo" per i soli unitari)
 ```
 
-Output:
-
-- `data/raw/<scenario>/<episodio>/`: `traces.jsonl` (un `DecisionStep` per riga), `metadata.json`,
-  `generation.json`; `data/raw/manifest.json` riassume la generazione;
-- `data/processed/{instruct,cot}/{train,val,test}.jsonl`: campioni in formato chat (`messages`) + `meta`;
-- `data/splits/episodes.json`: assegnazione degli episodi agli split;
-- `models/round_00/adapter`: adapter LoRA del round 0;
-- `runs/self_improve/`: rollout, dati selezionati, adapter e benchmark di ogni round (`rounds.json`);
-- `reports/quality/report.md`, `reports/training/report.md`: report.
-
-Dettagli: [modello agentivo](docs/phase1/modello_agentivo.md), [scenari](docs/phase1/scenari.md),
-[sintesi del dataset](docs/phase2/sintesi_dataset.md), [qualità](docs/phase2/qualita.md),
-[fine-tuning e auto-miglioramento](docs/phase3/fine_tuning.md).
+Output principali:
+- `data/raw/<scenario>/<episodio>/traces.jsonl`: una decisione (`DecisionStep`) per riga;
+- `data/processed/{instruct,cot}/{train,val,test}.jsonl`: campioni in formato chat;
+- `data/qa2/`: domande di addestramento;
+- `data/benchmarks/`: benchmark di dominio e campioni di manovra congelati;
+- `models/<modello>/adapter`: adapter LoRA;
+- `reports/`: report di qualità, di addestramento e del benchmark.

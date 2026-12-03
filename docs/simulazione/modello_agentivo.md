@@ -1,4 +1,4 @@
-# Fase 1 — Modello agentivo del veicolo
+# Modello agentivo del veicolo
 
 > Obiettivo O2 della proposta: formalizzare il comportamento di un veicolo come agente secondo lo schema
 > **percezione → ragionamento → azione** (PRA). Codice: `src/agents/`.
@@ -68,14 +68,14 @@ secondi residui, `members`, `desired_speed`, …), le proprie richieste con le r
 della decisione precedente e i messaggi ancora freschi ricevuti prima dell'inbox corrente. Serve perché le
 decisioni della policy dipendono anche da questo stato: senza, chi impara dalle tracce vede lo stesso prompt con
 decisioni diverse (ad esempio "aspetto da 9 s: ho la precedenza" contro "sono appena arrivato"). Il difetto è
-emerso nella Fase 3 dalla valutazione in closed loop (vedi [fine_tuning.md](../phase3/fine_tuning.md)).
+emerso dalla valutazione in closed loop (vedi [fine_tuning.md](../addestramento/fine_tuning.md)).
 
 ## 5. Ragionamento $R_t$
 
 Il ragionamento è **strutturato** e **auto-consistente per costruzione**:
 
 1. una sequenza di passi tipizzati (`observe`, `assess_risk`, `recall`, `infer_intent`, `communicate`,
-   `consider_options`, `decide`) con testo in linguaggio naturale → materiale Chain-of-Thought per la Fase 2;
+   `consider_options`, `decide`) con testo in linguaggio naturale → materiale Chain-of-Thought per il dataset;
 2. una valutazione del rischio (`none` … `critical`, TTC minimo, gap minimo, fattori);
 3. un insieme di opzioni, ognuna con manovra, velocità target, fattibilità e utilità;
 4. la decisione = l'opzione **fattibile con utilità massima**, con una confidenza derivata dal margine di utilità
@@ -116,7 +116,7 @@ Perché lo strato di sicurezza non contraddica le decisioni (e quindi le etichet
   la velocità target con al massimo la decelerazione di comfort del profilo per intervallo di decisione;
   `stop`, `yield`, `proceed`, `follow` ed `emergency_brake` sono applicate subito.
 
-Il controllo "accordo decisione-esito" della Fase 2 ([qualita.md](../phase2/qualita.md)) misura questa proprietà.
+Il controllo "accordo decisione-esito" del dataset ([qualita.md](../dataset/qualita.md)) misura questa proprietà.
 
 ## 7. Diagrammi UML
 
@@ -221,7 +221,7 @@ flowchart LR
 ## 8. Scelte progettuali e limiti
 
 - **Policy esperte a regole** come generatore simbolico: garantiscono tracce corrette, riproducibili e
-  spiegabili; la diversità deriva da profili, parametri campionati, edge case e rumore. Nella Fase 2 si potrà
+  spiegabili; la diversità deriva da profili, parametri campionati, edge case e rumore. Nella sintesi del dataset si potrà
   affiancare un LLM per la parafrasi/diversificazione del testo del ragionamento.
 - **Modello dei conflitti all'incrocio**: le traiettorie sono approssimate come corde tra corsia d'ingresso e
   d'uscita su un cerchio attorno all'incrocio (8 punti, guida a destra). Due movimenti confliggono se le corde

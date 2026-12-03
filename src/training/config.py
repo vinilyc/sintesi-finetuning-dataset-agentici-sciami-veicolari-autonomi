@@ -1,4 +1,4 @@
-"""Configuration of Phase 3 (``configs/training.yaml``): fine-tuning, inference, benchmark, self-improvement."""
+"""Configuration of the training (O5/O6, ``configs/training.yaml``): fine-tuning, inference, benchmark, self-improvement."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.dataset.formats import FORMATS
 from src.dataset.generation import EpisodeSpec
@@ -20,6 +20,7 @@ class ModelSettings(_Config):
     base: str
     format: str = Field("instruct", pattern="|".join(FORMATS))
     max_length: int = Field(3072, gt=0)
+    quantization: Literal["none", "nf4"] = "none"  # nf4: QLoRA (4-bit frozen base, bf16 adapter)
 
 
 class LoraSettings(_Config):
@@ -27,6 +28,12 @@ class LoraSettings(_Config):
     alpha: int = Field(32, gt=0)
     dropout: float = Field(0.05, ge=0, lt=1)
     target_modules: str | list[str] = "all-linear"
+
+
+class ExtraData(_Config):
+    """Samples of another task mixed into the fine-tuning set (e.g. the question answering of dataset 1.7.0)."""
+    path: str                                    # jsonl of chat samples, relative to the project root
+    max_samples: int | None = Field(None, gt=0)  # seeded subset
 
 
 class SFTSettings(_Config):
@@ -39,6 +46,8 @@ class SFTSettings(_Config):
     grad_accum: int = Field(4, gt=0)
     warmup_ratio: float = Field(0.03, ge=0, lt=1)
     seed: int = 42
+    save_steps: int | None = Field(None, gt=0)  # checkpoint every N steps; a rerun resumes from the last one
+    extra: list[ExtraData] = Field(default_factory=list)  # mixed into the round-0 set (not into --samples runs)
 
 
 class InferenceSettings(_Config):
@@ -46,6 +55,12 @@ class InferenceSettings(_Config):
     max_batch: int = Field(16, gt=0)
     cache_len: int = Field(4096, gt=0)
     shield: bool = True
+    # nf4: 4-bit base with the adapter applied unmerged (as in QLoRA training); none: bf16 with the adapter merged
+    quantization: Literal["none", "nf4"] = "none"
+    cuda_graphs: bool = True  # record decoding steps in CUDA graphs (off: plain forward passes)
+    # One static K/V cache of max_batch sequences instead of one per batch size (1, 2, 4, ...): for models without
+    # grouped K/V heads (Phi-3-mini: ~1.6 GB per sequence at 4096 tokens) the caches of every size do not fit.
+    single_bucket: bool = False
     workers: int = Field(1, gt=0)   # closed-loop episodes in parallel, one model copy each (machine-dependent)
     # Cap of the PyTorch allocator per process, as a share of the GPU memory (machine-dependent).  On Windows the
     # driver spills to system RAM instead of failing an allocation, so without a cap the cached blocks of prompts
@@ -54,13 +69,17 @@ class InferenceSettings(_Config):
 
 
 class EpisodeSet(_Config):
+    """Seeds from ``seed_start``: the nominal episodes, then one episode per isolated edge case (only that one
+    forced, e.g. ``emergency_vehicle``), then the random combinations."""
     seed_start: int = Field(ge=0)
     nominal: int = Field(0, ge=0)
     random: int = Field(0, ge=0)
+    isolated: list[str] = Field(default_factory=list)
 
     def specs(self, scenario: str) -> list[EpisodeSpec]:
-        kinds = ["nominal"] * self.nominal + ["random"] * self.random
-        return [EpisodeSpec(scenario, self.seed_start + i, kind) for i, kind in enumerate(kinds)]
+        kinds = ([("nominal", ())] * self.nominal + [("isolated", (e,)) for e in self.isolated]
+                 + [("random", ())] * self.random)
+        return [EpisodeSpec(scenario, self.seed_start + i, kind, forced) for i, (kind, forced) in enumerate(kinds)]
 
 
 class BenchmarkSettings(_Config):
@@ -77,6 +96,10 @@ class RolloutSettings(_Config):
     episodes_per_scenario: int = Field(3, ge=1)
     seed_start: int = Field(5000, ge=0)
     nominal_share: float = Field(0.2, ge=0, le=1)
+    # model that drives the DAgger rollouts of round r: the latest one (round r-1, even if the gate rejected
+    # it) or the incumbent.  With "latest" a rejected model that jams keeps collecting from its own jams
+    # (lane merge v3, round 3: trained on states of the rejected round 2, 4 benchmark episodes never cleared).
+    collector: Literal["latest", "incumbent"] = "latest"
 
 
 class SelectionSettings(_Config):
@@ -98,17 +121,35 @@ class GateSettings(_Config):
     ``criterion: score`` asks for a higher score (agreement with the expert); ``time_loss`` for a
     lower traffic time loss with the agreement kept above ``min_agreement``: with counterfactual
     labels the model is meant to beat the expert, which the agreement alone would penalise.
+    ``kpi`` generalises ``time_loss`` to any scenario KPI of ``evaluation.KPIS`` (its direction,
+    lower or higher is better, comes from there): e.g. the gap error of the platoon, which has no
+    time loss to speak of.  ``time_loss`` is ``kpi`` with ``kpi: time_loss_s``.
     """
 
-    criterion: Literal["score", "time_loss"] = "score"
+    criterion: Literal["score", "time_loss", "kpi"] = "score"
+    kpi: str = "time_loss_s"  # with criterion kpi
     max_collision_increase: int = Field(0, ge=0)
     max_task_failure_increase: int = Field(0, ge=0)  # e.g. ramp vehicles that never merged
     min_score_gain: float = 0.0
     min_time_loss_gain: float = Field(0.0, ge=0)  # [s per episode] with criterion time_loss
-    min_agreement: float = Field(0.9, ge=0, le=1)  # with criterion time_loss
-    # with criterion time_loss: the paired gain (same benchmark seeds) must exceed min_time_loss_gain by
+    min_kpi_gain: float = Field(0.0, ge=0)  # [KPI unit per episode] with criterion kpi
+    # with criterion time_loss/kpi; "round_0": the agreement of round 0 on the benchmark, fixed before any
+    # candidate is seen (the loop may not end up imitating the expert less than the fine-tuned model)
+    min_agreement: float | Literal["round_0"] = 0.9
+    # with criterion time_loss/kpi: the paired gain (same benchmark seeds) must exceed the minimum gain by
     # this many standard errors (1.645: one-sided 95 %; 0: any drop of the mean)
     significance_z: float = Field(0.0, ge=0)
+    # secondary KPIs (any criterion) that may not get significantly worse: KPI -> tolerated worsening per
+    # episode.  Rejected when the paired worsening exceeds it by significance_z standard errors (a noisy
+    # count such as the near misses would fail a strict "no increase" by chance half of the time).
+    non_inferiority: dict[str, float] = {}
+
+    @field_validator("min_agreement")
+    @classmethod
+    def _agreement_range(cls, v: float | str) -> float | str:
+        if isinstance(v, float) and not 0 <= v <= 1:
+            raise ValueError("min_agreement must be in [0, 1] or 'round_0'")
+        return v
 
 
 class CounterfactualSettings(_Config):

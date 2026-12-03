@@ -1,0 +1,66 @@
+# O5, second fine-tuning of Phi-3-mini (v2) after the errors of round 0 (models/phi3_cot_round_00):
+# * the model answered questions about a scene with a driving decision (it had seen one task only) -> multi-task:
+#   12 000 decisions + 4 000 question-answering samples (data/qa, dataset 1.7.0, src/dataset/qa.py);
+# * it looped writing long vehicle lists and copied rule priorities ("stop=7, yield=6") -> dataset 1.7.0 traces:
+#   the computation on the perceived values (comparisons, formulas), lists of at most 3 ids, no utilities.
+# Same LoRA settings and the same 16 000 samples x 1 epoch as round 0, but bf16 instead of QLoRA: the model now runs
+# on the GPU server (closed loop headless there; the sumo-gui demo on the PC asks the model served
+# there, scripts/serve_model.py), so it no longer has to fit the 8 GB of the RTX 3070 in 4 bits.  bf16 LoRA trains the
+# adapter on the exact weights it will run on (no quantisation error) and is faster on the L40.  Memory: ~7.6 GB of
+# weights + activations with gradient checkpointing at 4096 tokens, ~13 GB in all.
+# O5 of the project proposal: fine-tuning of a Small Language Model of the listed families (Phi-3) on the
+# synthetic dataset.  Phi-3-mini (3.8B) with QLoRA (4-bit NF4 frozen base, bf16 LoRA adapter): it fits the
+# 8 GB of an RTX 3070 and a share of the shared L40.  Chain-of-Thought format: the answer follows the
+# perception-reasoning-action scheme of the agent ([observe]/[recall] lines = perception, [assess_risk]/
+# [infer_intent]/[communicate]/[consider_options] = reasoning, [decide] + <decision> JSON = action).  Same
+# sampling as the Qwen2.5-0.5B round 0 (16 000 seeded samples of the train split, 1 epoch, effective batch 16).
+# Run: python scripts/train_sft.py --config configs/training_phi3.yaml
+version: 2.0.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096            # CoT samples: median 1431 Phi-3 tokens, max 4328; 3 of the 16 000 exceed 4096 (dropped)
+  quantization: none          # bf16 (round 0: nf4)
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/processed
+  out: models/phi3_cot_v2_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (data/processed/cot, dataset 1.7.0)
+  extra:                      # + question answering: trained types S1, S3, T1, T2 with counterfactual twins
+    - {path: data/qa/train.jsonl, max_samples: 4000}
+  learning_rate: 2.0e-4       # the usual QLoRA learning rate, as for the Qwen round 0
+  batch_size: 1               # effective batch 16 as for Qwen (1 x 16 accumulation steps): the loss is averaged
+  grad_accum: 16              # over the tokens of all 16 samples, so the gradient equals that of 4 x 4, with a
+                              # quarter of the activation memory (4 x 3.2k tokens did not fit in ~9 GB of the L40)
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50              # shared L40 (~61 s/step): an OOM crash costs at most ~50 min, a rerun resumes
+
+inference:
+  max_new_tokens: 1024        # CoT answers: median 243 tokens, p99 1039, max 1342 (test split)
+  max_batch: 4                # bf16 weights 7.6 GB + KV cache ~1.6 GB per sequence at 4096 tokens: 4 -> ~14 GB (L40);
+                              # on the 8 GB RTX 3070 use 1-2 (scripts/eval_benchmark.py --max-batch)
+  cache_len: 4096             # = the context of Phi-3-mini-4k: the longest test prompt is 3784 tokens
+  single_bucket: true         # one cache of max_batch sequences (no grouped K/V heads: caches of 1+2+4+8 = ~24 GB)
+  shield: true
+  quantization: none          # as in training: bf16, adapter merged
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600      # same fixed test samples as the Qwen models
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds for O5
+  root: runs/phi3_cot_v2
+  rounds: 0

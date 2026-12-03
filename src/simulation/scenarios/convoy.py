@@ -273,4 +273,6 @@ class AdaptiveConvoyScenario(Scenario):
             "decel_amplification": round(tail_min / lead_min, 3) if lead_min < -0.5 else None,
             "cut_in_performed": self._cut_in_done,
             "joined_at_s": self._joined_at,
+            # the vehicle asking to join (edge case join_request) never became a platoon follower
+            "join_failed": int(self.active("join_request") and self._joined_at is None),
         }

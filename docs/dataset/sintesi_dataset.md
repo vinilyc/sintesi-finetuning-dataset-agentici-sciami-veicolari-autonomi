@@ -1,4 +1,4 @@
-# Fase 2 — Sintesi del dataset
+# Sintesi del dataset
 
 > Obiettivo O3 della proposta: generare tracce decisionali sintetiche in formato instruction-following e
 > Chain-of-Thought, garantendo diversità degli scenari e copertura dei casi limite.
@@ -120,7 +120,7 @@ decision JSON inside <decision>...</decision>.
 ```
 
 `parse_answer` (`src/dataset/formats.py`) è l'inversa del formato: la stessa funzione servirà a valutare le
-risposte del modello fine-tunato (Fase 3), confrontando manovra, velocità target e messaggi con il riferimento.
+risposte del modello fine-tunato, confrontando manovra, velocità target e messaggi con il riferimento.
 
 ## 5. Versione corrente del dataset (1.1.0)
 
@@ -128,7 +128,7 @@ La versione 1.1.0 aggiunge a ogni record e a ogni prompt la memoria dell'agente 
 `BeliefState` nello schema): stato della policy, richieste inviate e risposte, messaggi propri della decisione
 precedente e messaggi ricevuti in precedenza ancora freschi. La simulazione è identica, quindi i conteggi non
 cambiano; i prompt sono più lunghi di circa il 17% (stima token p50 866, p95 1695). Il motivo è nella
-[documentazione della Fase 3](../phase3/fine_tuning.md#3-la-memoria-mancante-nei-prompt).
+[documentazione del fine-tuning](../addestramento/fine_tuning.md#3-la-memoria-mancante-nei-prompt).
 
 | | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | Totale |
 | --- | --- | --- | --- | --- |
@@ -143,7 +143,7 @@ Ogni campione esiste in entrambi i formati. Generazione circa 8 minuti con 5 wor
 
 ## 6. Correzioni emerse dalla generazione su larga scala
 
-Le metriche di consistenza hanno rivelato tre difetti dell'ambiente della Fase 1 che rendevano alcune etichette
+Le metriche di consistenza hanno rivelato tre difetti dell'ambiente di simulazione che rendevano alcune etichette
 smentite dall'esito osservato (solo il 23-60% degli `accelerate` aumentava davvero la velocità nella fusione):
 
 1. il `speedFactor` casuale di SUMO limitava in silenzio le velocità comandate dagli agenti;
@@ -152,12 +152,12 @@ smentite dall'esito osservato (solo il 23-60% degli `accelerate` aumentava davve
 3. le decisioni di car following trattavano come "strada libera" un leader più lento ma oltre la distanza di
    sicurezza, e i comandi di velocità venivano applicati con frenate fino a 4.5 m/s² (oscillazioni).
 
-Dopo le correzioni (descritte in [modello_agentivo.md](../phase1/modello_agentivo.md) §6) l'accordo
+Dopo le correzioni (descritte in [modello_agentivo.md](../simulazione/modello_agentivo.md) §6) l'accordo
 decisione-esito è sopra il 99% su tutte le manovre longitudinali; il controllo è ora un quality gate.
 
 La prima generazione completa (300 episodi) è stata poi **bloccata dal quality gate** sulle collisioni: 4
 episodi dell'incrocio su 100 contenevano una collisione tra agenti, mai emersa nei 30 episodi di validazione
-della Fase 1. L'analisi delle tracce ha mostrato tre difetti del protocollo di attraversamento:
+dell'ambiente di simulazione. L'analisi delle tracce ha mostrato tre difetti del protocollo di attraversamento:
 
 1. due agenti confrontavano dati di epoche diverse (il proprio stato attuale contro il claim dell'altro,
    vecchio di 0.5 s) e si davano entrambi la precedenza: ora il confronto avviene con il proprio claim inviato

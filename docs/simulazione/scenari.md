@@ -1,4 +1,4 @@
-# Fase 1 — Scenari di sciame
+# Scenari di sciame
 
 Tre scenari parametrici e randomizzabili, ciascuno definito da una classe `Scenario`
 (`src/simulation/scenarios/`) e da una configurazione YAML (`configs/scenarios/`). Ogni episodio è identificato

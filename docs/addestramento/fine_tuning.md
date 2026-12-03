@@ -1,4 +1,4 @@
-# Fase 3 — Fine-tuning e auto-miglioramento in closed loop
+# Fine-tuning e auto-miglioramento in closed loop
 
 > Obiettivo O5 della proposta (fine-tuning di un modello piccolo sul dataset sintetico), esteso con un ciclo di
 > auto-miglioramento in simulazione; obiettivo O6 (agente dimostrativo). Codice: `src/training/`, script:
@@ -51,7 +51,7 @@ forward standard (test `test_static_decoder_equals_greedy_generate`).
 
 **Il modello nel simulatore.** Il runner accetta un `DecisionController`: a ogni istante le policy esperte
 ragionano comunque (le loro decisioni sono le etichette, come in DAgger), poi il controller esegue la risposta del
-modello. Senza controller le tracce sono identiche byte per byte a quelle della Fase 2 (verificato rigenerando il
+modello. Senza controller le tracce sono identiche byte per byte a quelle del dataset (verificato rigenerando il
 dataset: stesso hash DVC). Le richieste V2V dell'esperto non eseguite vengono ritirate dalla sua memoria, così le
 risposte degli altri veicoli si riferiscono ai messaggi realmente inviati.
 
@@ -97,7 +97,7 @@ episodi e conteggi, 38/38 controlli superati) e il round 0 riaddestrato.
 | `intervention_*_rate` | azioni dell'esperto eseguite al posto del modello (`invalid`, `safety`) |
 | **`score`** | decisioni corrette **ed** eseguite dal modello, media degli scenari con peso uguale |
 | `agent_collisions` | collisioni che coinvolgono un agente (vincolo del gate) |
-| KPI di scenario | tasso di fusioni riuscite, fermate forzate in rampa, tempo perso per episodio, ritardo all'incrocio, quasi-collisioni, errore di distanza nel plotone; confrontati con quelli delle policy esperte sugli stessi episodi (media, mediana e valore di ogni episodio) |
+| KPI di scenario | tasso di fusioni riuscite, fermate forzate in rampa, tempo perso per episodio (fusione e incrocio), ritardo all'incrocio, quasi-collisioni, errore di distanza nel plotone; confrontati con quelli delle policy esperte sugli stessi episodi (media, mediana e valore di ogni episodio) |
 | open loop | accuratezza e accuratezza bilanciata della manovra, MAE della velocità target, matrice di confusione su un campione fisso del test split |
 
 Il benchmark usa episodi fissi (seed 9100+, 9200+, 9300+), mai usati per l'addestramento: i rollout dei round
@@ -112,8 +112,9 @@ usano seed 5000+ (test `test_training_config_loads_and_benchmark_is_disjoint_fro
    collisione (ripetuti 3 volte) e il 10% degli stati corretti.
 3. **Aggregazione e fine-tuning**: dal modello in uso, sugli stati selezionati di tutti i round più 4000 esempi
    del dataset originale (contro l'oblio catastrofico).
-4. **Gate**: il candidato sostituisce il modello in uso solo se lo score del benchmark migliora e né le collisioni
-   tra agenti né i compiti non completati (ad esempio veicoli della rampa mai immessi) aumentano.
+4. **Gate**: il candidato sostituisce il modello in uso solo se lo score del benchmark migliora (o, con
+   `criterion: time_loss`/`kpi`, un KPI dello scenario migliora in modo significativo) e né le collisioni tra
+   agenti né i compiti non completati (ad esempio veicoli della rampa mai immessi) aumentano.
 
 **Oltre l'esperto.** Il ciclo DAgger insegna al modello a imitare l'esperto: una volta raggiunto, il gate sullo
 score lo spinge a tornare a imitarlo anche dove fa meglio (nei cicli sulla fusione di corsie il round 2 aveva un
@@ -135,6 +136,47 @@ accordo di 0.921 contro 0.862 del round 1, ma 15 s di tempo perso in più per ep
 `configs/training_lane_merge_cf.yaml` riparte dal miglior modello del ciclo sulla fusione di corsie con la
 rietichettatura controfattuale; `configs/training_lane_merge_v3.yaml` riaddestra il round 0 sul dataset 1.6.0
 (protocollo 3.0 dell'esperto) e usa il gate sul tempo perso con il benchmark di 48 episodi.
+
+**Convoglio e incrocio.** `configs/training_adaptive_convoy.yaml` e `configs/training_unsignalized_intersection.yaml`
+applicano lo stesso metodo della v3 a un solo scenario per volta, con le scelte che seguono.
+
+- *Round 0 riusato.* L'adapter `models/round_00` (dataset 1.6.0) è addestrato su tutti e tre gli scenari; le versioni
+  1.4–1.6 hanno cambiato solo la fusione, quindi per convoglio e incrocio i dati sono attuali. I tre cicli partono
+  dallo stesso modello (`loop.init_adapter`) e sono confrontabili; `sft.out` punta a una cartella nuova, così un
+  riaddestramento accidentale non sovrascrive il round 0 condiviso. Il replay usa il train split di tutti gli scenari.
+- *Gate su un KPI dello scenario* (`gate.criterion: kpi`, `gate.kpi`): stesso test appaiato unilaterale della v3
+  (z 1.645), con la direzione del KPI presa da `evaluation.KPIS`. Il `time_loss` della fusione è il caso
+  `kpi: time_loss_s`.
+  - **Incrocio: `time_loss_s`**, calcolato con la stessa formula della fusione su tutti i veicoli presenti a ogni
+    passo. Il ritardo medio (`mean_agent_delay_s`) conta solo gli agenti arrivati: un modello che blocca l'incrocio
+    o fa aspettare i veicoli non connessi risulterebbe migliore (nel primo ciclo su tre scenari il modello aveva un
+    ritardo più basso dell'esperto, 4.7 contro 11.7 s, ma più collisioni e quasi-collisioni). Il benchmark dura fino
+    a 180 s e l'episodio finisce quando la rete si svuota: con i 120 s del dataset restavano in rete fino a 41
+    veicoli anche con l'esperto.
+  - **Convoglio: `gap_error_rms_m`.** La velocità del plotone è decisa dal profilo di missione del leader, quindi il
+    tempo perso dice poco; il compito è mantenere la distanza CACC. Nel primo ciclo il modello aveva l'88% di
+    accordo con l'esperto ma 39 m di errore contro 3.8: piccoli errori di velocità, ancora "in accordo", si sommano
+    in un plotone allungato. La durata resta 120 s: il profilo di velocità e il traffico di fondo sono estratti
+    sulla durata dell'episodio (un'altra durata darebbe episodi diversi).
+- *Compiti non completati* (`evaluation.TASK_FAILURES`): incrocio, agenti mai arrivati o teletrasportati da SUMO
+  fuori da un ingorgo; convoglio, richiesta di aggancio non completata.
+- *Non inferiorità sui KPI di sicurezza secondari* (`gate.non_inferiority`): quasi-collisioni nell'incrocio, distanza
+  minima nel plotone. Il candidato è respinto solo se il peggioramento appaiato supera la tolleranza di z errori
+  standard: le quasi-collisioni sono rumorose (deviazione standard ~2 per episodio) e un vincolo "nessun aumento"
+  respingerebbe per caso circa metà dei candidati equivalenti. Le collisioni, rare, restano a "nessun aumento".
+- *Soglia di accordo fissata prima dei candidati* (`gate.min_agreement: round_0`): l'accordo del round 0 sul
+  benchmark. Nella fusione 0.85 è stato scelto dopo aver visto il round 1 (0.862); qui la regola è decisa prima: il
+  ciclo non può imitare l'esperto meno del modello di partenza.
+- *Raccolta con l'incumbent* (`loop.rollout.collector: incumbent`). Nella v3 il round 3, addestrato dal round 1 sugli
+  stati raccolti dal round 2 (respinto), ha lasciato veicoli mai immessi in 4 episodi del benchmark: un modello
+  respinto che si blocca riempie il round successivo dei propri blocchi. La fusione resta con `latest`.
+- *Esperti sul benchmark* (48 episodi, prima del ciclo). Convoglio: errore di distanza 3.79 ± 3.13 m, 1 aggancio
+  non completato su 15 richieste, nessuna collisione. Il veicolo che chiede di agganciarsi andava in errore quando
+  lo stato V2V più recente del leader era precedente all'accettazione (2 semi su 48): ora vale la lista dei membri
+  dell'ACCEPT; i 29 episodi del dataset con aggancio si rigenerano identici byte per byte. Incrocio: tempo perso
+  600 ± 637 s per episodio (23–2455: pochi episodi congestionati pesano molto), 4 episodi arrivano al limite di
+  180 s e in uno (traffico intenso con perdita di pacchetti al 35%) 9 agenti sono ancora in coda: una debolezza
+  dell'esperto in quella combinazione, non un blocco. Il gate è relativo, quindi non ne dipende.
 
 Il ciclo è riprendibile (`runs/self_improve/rounds.json`) ed è lo stage DVC `self_improve` (output persistente).
 

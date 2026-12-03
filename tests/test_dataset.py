@@ -1,4 +1,4 @@
-"""Unit tests of the Phase 2 dataset pipeline: formats, curation, splits, quality metrics, plan."""
+"""Unit tests of the dataset pipeline: formats, curation, splits, quality metrics, plan."""
 
 import json
 

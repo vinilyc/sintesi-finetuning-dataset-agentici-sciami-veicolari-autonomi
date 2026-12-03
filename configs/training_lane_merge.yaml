@@ -1,4 +1,4 @@
-# Phase 3 - self-improvement focused on the lane merge only (same model, data and settings as
+# Closed-loop self-improvement focused on the lane merge only (same model, data and settings as
 # configs/training.yaml): all rollouts and the gate are on lane_merge, with more episodes per round
 # and a larger benchmark (less noise in the gate).  Run: python scripts/self_improve.py --config configs/training_lane_merge.yaml
 version: 1.0.0
@@ -14,7 +14,7 @@ lora:
   dropout: 0.05
   target_modules: all-linear
 
-sft:                          # round 0: supervised fine-tuning on the Phase 2 dataset
+sft:                          # round 0: supervised fine-tuning on the synthetic dataset
   data: data/processed
   out: models/round_00
   epochs: 1

@@ -28,7 +28,7 @@ class ModelController:
     """Picklable recipe of the learned controller: every worker process loads its own copy of the model."""
 
     base: str
-    adapter: str
+    adapter: str | None  # None: the base model alone
     inference: InferenceSettings
     fmt: str
 

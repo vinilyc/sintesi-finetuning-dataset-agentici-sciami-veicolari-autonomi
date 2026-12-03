@@ -9,6 +9,8 @@ Examples:
     python scripts/run_learned.py adaptive_convoy --adapter runs/self_improve/round_02/adapter
     python scripts/run_learned.py lane_merge --carla            # CarlaUE4.exe must be running
     python scripts/run_learned.py lane_merge --carla --expert   # the expert policies, for comparison
+    # model served by the GPU server (scripts/serve_model.py), sumo-gui on this machine:
+    python scripts/run_learned.py lane_merge --gui --config configs/training_phi3_v2.yaml --model-remote http://<server>:8900
 """
 
 from __future__ import annotations
@@ -69,11 +71,24 @@ def main() -> None:
     parser.add_argument("--carla", action="store_true", help="mirror the episode in CARLA (server already running)")
     parser.add_argument("--carla-port", type=int, default=2000)
     parser.add_argument("--expert", action="store_true", help="run the expert policies instead of the model")
+    parser.add_argument("--model-remote", metavar="URL",
+                        help="use the model served at URL (scripts/serve_model.py on the GPU server) instead of "
+                             "loading one here; --adapter is then the server's")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
     model = controller = cosim = None
-    if not args.expert:
+    if not args.expert and args.model_remote:
+        from src.training.service import RemoteModel
+
+        model = RemoteModel(args.model_remote)
+        if model.info.get("format") != cfg.model.format:
+            raise SystemExit(f"the server answers in format {model.info.get('format')!r}, the config says "
+                             f"{cfg.model.format!r}")
+        print(f"using {model.name}", flush=True)
+        controller = LearnedController(model.complete, cfg.model.format,
+                                       cfg.inference.shield and not args.no_shield)
+    elif not args.expert:
         adapter = args.adapter or default_adapter(cfg)
         print(f"loading {adapter} ...", flush=True)
         model = DecisionModel(cfg.model.base, adapter, cfg.inference)

@@ -31,7 +31,7 @@ from src.agents.policies.common import (
     safe_gap,
     stop_speed,
 )
-from src.agents.reasoning import ReasoningBuilder, assess_risk
+from src.agents.reasoning import ReasoningBuilder, assess_risk, name_list
 from src.agents.schema import (
     AgentDescriptor,
     Maneuver,
@@ -98,6 +98,23 @@ def movements_conflict(a: tuple[str, str], b: tuple[str, str]) -> bool:
     return _on_arc(p, q, _IN[b[0]]) != _on_arc(p, q, _OUT[b[1]])
 
 
+def _number(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def well_formed_claim(content: dict) -> bool:
+    """Whether a received crossing claim can be used: arms of this junction and numeric ETA, speed, waiting time.
+
+    The experts always send well-formed claims; a fine-tuned model may not (round 0 at the intersection sent an
+    origin 0.0).  A receiver discards what it cannot interpret instead of failing, as a V2V stack would discard a
+    corrupted message; only claims that could not be evaluated anyway are dropped, so expert-only episodes and
+    the episodes that ran before this check are unchanged."""
+    return (content.get("origin") in _IN and content.get("destination") in _OUT
+            and all(_number(content.get(k)) for k in ("eta", "speed")) and "committed" in content
+            and "emergency" in content and _number(content.get("waited", 0.0))
+            and (content.get("committed_at") is None or _number(content["committed_at"])))
+
+
 def arm_of(dx: float, dy: float) -> str:
     if abs(dx) >= abs(dy):
         return "E" if dx > 0 else "W"
@@ -137,32 +154,42 @@ class Claim:
         return f"{self.vehicle} ({', '.join(tags)})"
 
 
-def has_priority(other: Claim, me: Claim) -> tuple[bool, str]:
-    """Whether ``other`` goes before ``me``, and why."""
+def has_priority(other: Claim, me: Claim, mine: str = "mine") -> tuple[bool, str]:
+    """Whether ``other`` goes before ``me``, and why (with the values compared, so that the rule can be checked).
+
+    ``mine`` names my ETA in the explanation (my claim of the same instant may differ from the current one).
+    """
     if other.committed != me.committed:
         return other.committed, "it is already committed to crossing" if other.committed else "I am already committed"
     if other.committed and other.committed_at is not None and me.committed_at is not None             and other.committed_at != me.committed_at:
         first = other.committed_at < me.committed_at
-        return first, "it committed before me" if first else "I committed first"
+        when = f"t={other.committed_at:.1f}s against my t={me.committed_at:.1f}s"
+        return first, f"it committed before me ({when})" if first else f"I committed first ({when})"
     if other.emergency != me.emergency:
         return other.emergency, "it is an emergency vehicle" if other.emergency else "I am an emergency vehicle"
     o_starving, m_starving = other.waited >= STARVATION_WAIT, me.waited >= STARVATION_WAIT
     if o_starving != m_starving:
         if o_starving:
-            return True, f"it has been waiting for {other.waited:.0f}s (anti-starvation rule)"
-        return False, f"I have been waiting for {me.waited:.0f}s (anti-starvation rule)"
+            return True, (f"it has been waiting for {other.waited:.0f}s, at least {STARVATION_WAIT:g}s, and I for "
+                          f"{me.waited:.0f}s (anti-starvation rule)")
+        return False, (f"I have been waiting for {me.waited:.0f}s, at least {STARVATION_WAIT:g}s, and it for "
+                       f"{other.waited:.0f}s (anti-starvation rule)")
     if o_starving and abs(other.waited - me.waited) > ETA_MARGIN:
         first = other.waited > me.waited
-        return first, "it has been waiting longer" if first else "I have been waiting longer"
+        waits = f"{other.waited:.0f}s against my {me.waited:.0f}s"
+        return first, f"it has been waiting longer ({waits})" if first else f"I have been waiting longer ({waits})"
+    etas = f"its ETA {other.eta:.1f}s, {mine} {me.eta:.1f}s"
     if abs(other.eta - me.eta) > ETA_MARGIN:
         first = other.eta < me.eta
-        return first, "it arrives first" if first else "I arrive first"
+        return first, (f"it arrives first ({etas}: more than {ETA_MARGIN:g}s earlier)" if first
+                       else f"I arrive first ({etas}: more than {ETA_MARGIN:g}s later)")
+    together = f"we arrive together ({etas}: within {ETA_MARGIN:g}s)"
     if RIGHT_OF[me.origin] == other.origin:
-        return True, "we arrive together and it comes from my right"
+        return True, f"{together} and it comes from {other.origin}, on my right (I come from {me.origin})"
     if RIGHT_OF[other.origin] == me.origin:
-        return False, "we arrive together and I come from its right"
+        return False, f"{together} and I come from {me.origin}, on its right (it comes from {other.origin})"
     first = other.vehicle < me.vehicle
-    return first, "simultaneous arrival, tie broken by vehicle id"
+    return first, f"{together}, neither is on the right of the other: tie broken by vehicle id"
 
 
 class IntersectionAgent(VehicleAgent):
@@ -300,11 +327,13 @@ class IntersectionAgent(VehicleAgent):
             self._claim(p, me.eta, committed=False, status="queued", waited=waited)
             car_following_options(p, rb, self.profile, cruise)
             if lead.speed < 0.5 and gap_of(lead) < 8.0:
-                rb.option(Maneuver.STOP, 0.0, 8, note=f"Wait in the queue behind the stopped {lead.id}.")
+                rb.option(Maneuver.STOP, 0.0, 8, note=f"Wait in the queue behind the stopped {lead.id} "
+                                                       f"({gap_of(lead):.1f} m ahead, less than 8 m).")
             return
 
         crossing = self.memory.fresh(Topic.CROSSING, self.now, CLAIM_TTL)
-        crossing = {s: m for s, m in crossing.items() if m.content.get("status") != "cleared"}
+        crossing = {s: m for s, m in crossing.items()
+                    if m.content.get("status") != "cleared" and well_formed_claim(m.content)}
         claims = {s: Claim.from_message(m) for s, m in crossing.items()}
         released = {
             s for s, m in self.memory.fresh(Topic.CROSSING, self.now, 10.0).items()
@@ -312,7 +341,8 @@ class IntersectionAgent(VehicleAgent):
         }
         conflicting = [c for c in claims.values() if movements_conflict(me.movement, c.movement)]
         rb.observe(
-            f"I am in the coordination zone, {d:.0f} m from the stop line (ETA {me.eta:.1f}s). "
+            f"I am in the coordination zone, {d:.0f} m from the stop line (ETA {me.eta:.1f}s at {v:.1f} m/s, "
+            f"accelerating up to {cruise:.1f} m/s). "
             f"Active crossing claims: {len(claims)}, of which {len(conflicting)} conflict with my path."
         )
 
@@ -324,11 +354,11 @@ class IntersectionAgent(VehicleAgent):
             sent = crossing[c.vehicle].timestamp
             # same-epoch comparison: my claim broadcast when this one was sent (if any)
             mine = self._sent_claims.get(round(sent, 2), me)
-            first, why = has_priority(c, mine)
+            first, why = has_priority(c, mine, "mine" if mine is me else f"mine at t={sent:.1f}s")
             stale = self._last_decision is not None and sent < self._last_decision - 1e-3
             if not first and stale and commit_zone and not me.committed:
                 first = True
-                rb.infer(f"I should go before {c.describe()} ({why}), but its latest claim is missing (V2V loss): "
+                rb.infer(f"I should go before {c.describe()}: {why}; but its latest claim is missing (V2V loss): "
                          "I wait for fresh information before committing.")
             elif first:
                 rb.infer(f"{c.describe()} goes before me: {why}.")
@@ -343,7 +373,8 @@ class IntersectionAgent(VehicleAgent):
             if inside:
                 rb.infer(f"{n.id} is inside the intersection without announcing its path: I wait until it is clear.")
             elif RIGHT_OF[arm] == self.origin and eta > 1.5:
-                rb.infer(f"{n.id} approaches from {arm} without V2V; I am on its right, so it must yield to me.")
+                rb.infer(f"{n.id} approaches from {arm} without V2V (ETA {eta:.1f}s, more than 1.5s); I come from "
+                         f"{self.origin}, on its right, so it must yield to me.")
                 continue
             elif me.waited >= STARVATION_WAIT and eta > 1.5:
                 rb.infer(f"{n.id} approaches from {arm} without V2V (ETA {eta:.1f}s), but I have been waiting for "
@@ -355,7 +386,7 @@ class IntersectionAgent(VehicleAgent):
             stopped_blockers &= n.speed < 0.5 and not inside
 
         if blockers and me.committed:
-            rb.escalate(RiskLevel.HIGH, f"I can no longer stop safely but {', '.join(blockers)} may still cross")
+            rb.escalate(RiskLevel.HIGH, f"I can no longer stop safely but {name_list(blockers)} may still cross")
         elif blockers:
             rb.escalate(RiskLevel.MEDIUM, f"{len(blockers)} vehicle(s) with priority on a conflicting path")
 
@@ -371,7 +402,9 @@ class IntersectionAgent(VehicleAgent):
         clear = not blockers or me.committed or deadlock
         if clear and commit_zone and not me.committed:
             facts["committed"] = me.committed = True
-            rb.recall("I am within my stopping distance with a free path: I commit to crossing.")
+            stopping = v**2 / (2 * MAX_DECEL) + 2.0
+            rb.recall(f"I am {d:.0f} m from the line, within my stopping distance ({v:.1f}^2 / (2 x {MAX_DECEL:g}) "
+                      f"+ 2 = {stopping:.1f} m), with a free path: I commit to crossing.")
         self._claim(p, me.eta, committed=me.committed, status="committed" if me.committed else "approaching",
                     waited=waited)
         rb.communicate("Broadcasting my crossing claim (movement, ETA, commitment) to the other vehicles.")
@@ -385,7 +418,7 @@ class IntersectionAgent(VehicleAgent):
         elif blockers and me.committed:
             note = "Already committed: clear the intersection as fast as possible."
         rb.option(Maneuver.PROCEED, target, 9, feasible=clear, note=note)
-        who = ", ".join(blockers) if blockers else "conflicting traffic"
+        who = name_list(blockers) if blockers else "conflicting traffic"
         rb.option(
             Maneuver.YIELD,
             min(cruise, stop_speed(d, self.profile.comfort_decel, margin=1.0)),
@@ -393,5 +426,5 @@ class IntersectionAgent(VehicleAgent):
             note=f"Approach ready to stop at the line and let {who} cross first.",
         )
         if blockers and d < 6.0:
-            verb = "has" if len(blockers) == 1 else "have"
+            verb = "has" if len(set(blockers)) == 1 else "have"
             rb.option(Maneuver.STOP, 0.0, 7, note=f"Wait at the stop line until {who} {verb} crossed.")

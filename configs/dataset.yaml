@@ -1,6 +1,6 @@
-# Phase 2 - synthetic dataset: generation plan (O3) and curation/splitting (O3/O4).
+# Synthetic dataset: generation plan (O3) and curation/splitting (O3/O4).
 # Tracked by DVC as the params file of the `generate` and `build` stages (dvc.yaml).
-version: 1.6.0  # 1.1.0: belief state (agent memory) in records and prompts; 1.2.0: previous maneuver hidden from prompts; 1.3.0: safe gap of lane neighbors in prompts; 1.4.0: lane-merge protocol 2.0 (merge beacons, speed matching, virtual leader, zipper) and merge gap in prompts; 1.5.0: merging vehicles from V2V beacons projected onto ego's lane in prompts; 1.6.0: lane-merge protocol 3.0 (a vehicle too close to a stopped merger, or alongside it, drives on instead of waiting)
+version: 1.7.0  # 1.1.0: belief state (agent memory) in records and prompts; 1.2.0: previous maneuver hidden from prompts; 1.3.0: safe gap of lane neighbors in prompts; 1.4.0: lane-merge protocol 2.0 (merge beacons, speed matching, virtual leader, zipper) and merge gap in prompts; 1.5.0: merging vehicles from V2V beacons projected onto ego's lane in prompts; 1.6.0: lane-merge protocol 3.0 (a vehicle too close to a stopped merger, or alongside it, drives on instead of waiting); 1.7.0: reasoning traces show the computation on the perceived values (comparisons, formulas), rule priorities instead of utilities, vehicle lists of at most 3 ids; question-answering samples (qa)
 
 generation:
   out: data/raw
@@ -26,3 +26,25 @@ build:
     keep_every: 6            # in a run of equivalent consecutive decisions keep one every N (= 3 s)
   balance:                   # applied to the train split only
     max_per_class: 3000      # per (scenario, maneuver); rarer classes are kept entirely
+
+qa:                          # multi-task samples (src/dataset/qa.py): questions on the scenes of the train/val episodes
+  out: data/qa               # not inside data/processed, an output of the build stage
+  seed: 7                    # not the benchmark seed (42)
+  per_type: 1000             # trained types S1, S3, T1, T2 (balanced answers); val: a tenth
+  counterfactual_share: 0.3  # S3, T1, T2: share of the questions that also get a twin with one value changed
+  max_per_agent: 2
+  tokenizer: microsoft/Phi-3-mini-4k-instruct
+  max_prompt_tokens: 3072
+
+qa2:                         # version 2.0.0 for model v3: + primitives (training-only questions on the elementary
+  version: 2.0.0             # operations of the held-out types S2, S4, T3, T4, T5) and "[observe] Asked: ..." first
+  out: data/qa2              # data/qa (1.0.0) stays as model v2 was trained on it
+  types: [S1, S3, T1, T2, P1, P2, P3, P4, P5, P6, P7]
+  restate: true
+  seed: 7                    # same seed: the S1/S3/T1/T2 questions are those of 1.0.0, plus the "Asked" line
+  per_type: 1000
+  per_primitive: 600         # 7 primitives x 600, balanced answers; val: a tenth
+  counterfactual_share: 0.3
+  max_per_agent: 2
+  tokenizer: microsoft/Phi-3-mini-4k-instruct
+  max_prompt_tokens: 3072

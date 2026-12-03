@@ -1,0 +1,158 @@
+{
+  "a": "reports\\benchmark\\phi3_base",
+  "b": "reports\\benchmark\\phi3_cot_v2",
+  "groups": {
+    "all": {
+      "n": 1346,
+      "accuracy_a": 0.4316,
+      "accuracy_b": 0.7169,
+      "only_a_correct": 136,
+      "only_b_correct": 520,
+      "p_mcnemar": 0.0
+    },
+    "block:context": {
+      "n": 1046,
+      "accuracy_a": 0.4293,
+      "accuracy_b": 0.7572,
+      "only_a_correct": 89,
+      "only_b_correct": 432,
+      "p_mcnemar": 0.0
+    },
+    "block:simulation": {
+      "n": 300,
+      "accuracy_a": 0.44,
+      "accuracy_b": 0.5767,
+      "only_a_correct": 47,
+      "only_b_correct": 88,
+      "p_mcnemar": 0.00053
+    },
+    "dimension:spatial": {
+      "n": 598,
+      "accuracy_a": 0.4398,
+      "accuracy_b": 0.6739,
+      "only_a_correct": 67,
+      "only_b_correct": 207,
+      "p_mcnemar": 0.0
+    },
+    "dimension:temporal": {
+      "n": 748,
+      "accuracy_a": 0.4251,
+      "accuracy_b": 0.7513,
+      "only_a_correct": 69,
+      "only_b_correct": 313,
+      "p_mcnemar": 0.0
+    },
+    "scenario:adaptive_convoy": {
+      "n": 276,
+      "accuracy_a": 0.4529,
+      "accuracy_b": 0.7935,
+      "only_a_correct": 19,
+      "only_b_correct": 113,
+      "p_mcnemar": 0.0
+    },
+    "scenario:lane_merge": {
+      "n": 339,
+      "accuracy_a": 0.4867,
+      "accuracy_b": 0.8083,
+      "only_a_correct": 41,
+      "only_b_correct": 150,
+      "p_mcnemar": 0.0
+    },
+    "scenario:unsignalized_intersection": {
+      "n": 731,
+      "accuracy_a": 0.3981,
+      "accuracy_b": 0.6457,
+      "only_a_correct": 76,
+      "only_b_correct": 257,
+      "p_mcnemar": 0.0
+    },
+    "training:held_out": {
+      "n": 750,
+      "accuracy_a": 0.4507,
+      "accuracy_b": 0.5053,
+      "only_a_correct": 135,
+      "only_b_correct": 176,
+      "p_mcnemar": 0.02316
+    },
+    "training:trained": {
+      "n": 596,
+      "accuracy_a": 0.4077,
+      "accuracy_b": 0.9832,
+      "only_a_correct": 1,
+      "only_b_correct": 344,
+      "p_mcnemar": 0.0
+    },
+    "type:S1": {
+      "n": 150,
+      "accuracy_a": 0.66,
+      "accuracy_b": 0.9933,
+      "only_a_correct": 0,
+      "only_b_correct": 50,
+      "p_mcnemar": 0.0
+    },
+    "type:S2": {
+      "n": 150,
+      "accuracy_a": 0.28,
+      "accuracy_b": 0.2467,
+      "only_a_correct": 27,
+      "only_b_correct": 22,
+      "p_mcnemar": 0.56817
+    },
+    "type:S3": {
+      "n": 148,
+      "accuracy_a": 0.25,
+      "accuracy_b": 0.9865,
+      "only_a_correct": 0,
+      "only_b_correct": 109,
+      "p_mcnemar": 0.0
+    },
+    "type:S4": {
+      "n": 150,
+      "accuracy_a": 0.5667,
+      "accuracy_b": 0.4733,
+      "only_a_correct": 40,
+      "only_b_correct": 26,
+      "p_mcnemar": 0.10886
+    },
+    "type:T1": {
+      "n": 150,
+      "accuracy_a": 0.4533,
+      "accuracy_b": 0.98,
+      "only_a_correct": 1,
+      "only_b_correct": 80,
+      "p_mcnemar": 0.0
+    },
+    "type:T2": {
+      "n": 148,
+      "accuracy_a": 0.2635,
+      "accuracy_b": 0.973,
+      "only_a_correct": 0,
+      "only_b_correct": 105,
+      "p_mcnemar": 0.0
+    },
+    "type:T3": {
+      "n": 150,
+      "accuracy_a": 0.5267,
+      "accuracy_b": 0.6533,
+      "only_a_correct": 21,
+      "only_b_correct": 40,
+      "p_mcnemar": 0.02041
+    },
+    "type:T4": {
+      "n": 150,
+      "accuracy_a": 0.4333,
+      "accuracy_b": 0.6267,
+      "only_a_correct": 22,
+      "only_b_correct": 51,
+      "p_mcnemar": 0.00091
+    },
+    "type:T5": {
+      "n": 150,
+      "accuracy_a": 0.4467,
+      "accuracy_b": 0.5267,
+      "only_a_correct": 25,
+      "only_b_correct": 37,
+      "p_mcnemar": 0.16188
+    }
+  }
+}

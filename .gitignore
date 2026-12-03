@@ -15,10 +15,8 @@ build/
 .idea/
 *.swp
 
-# Data (tracked by DVC)
-data/raw/
-data/processed/
-data/splits/
+# Data (versioned by DVC: dvc.yaml, dvc.lock)
+/data
 
 # Model checkpoints
 *.pt
@@ -37,15 +35,13 @@ Thumbs.db
 # Jupyter
 .ipynb_checkpoints/
 
-# DVC
-/data/*.dvc
-
 # Secrets
 .env
 
-# Local tooling
+# Local tools
 .claude/
 graphify-out/
+.graphifyignore
 .pytest_cache/
 
 # Documenti personali
@@ -53,3 +49,7 @@ graphify-out/
 
 # Experiment artifacts (demo episodes, logs, self-improvement rounds): reproducible, kept local
 runs/
+
+# Benchmark answers (large; the summaries and comparisons are tracked)
+reports/benchmark/**/*.jsonl
+reports/benchmark/smoke*/

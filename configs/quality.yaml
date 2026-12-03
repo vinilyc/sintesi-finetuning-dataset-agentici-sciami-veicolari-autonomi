@@ -1,4 +1,4 @@
-# Phase 2 - quality gates of the dataset (objective O4), applied by scripts/validate_dataset.py.
+# Quality gates of the dataset (objective O4), applied by scripts/validate_dataset.py.
 # Paths address metrics.json; "*" matches any key (e.g. every scenario). A missing metric fails.
 seed: 0
 primary_format: cot
