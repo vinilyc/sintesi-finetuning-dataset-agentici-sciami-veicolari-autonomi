@@ -1,9 +1,11 @@
 # Pipeline CI/CD leggera (obiettivo O6 della proposta).
 #
-# test      ad ogni push e pull request: test unitari, test di integrazione con SUMO (pacchetto pip
-#           eclipse-sumo, la stessa versione del PC), JSON Schema allineato al codice, pipeline DVC valida.
-# smoke     dopo i test: una mini-pipeline dei dati (2 episodi brevi per scenario -> build -> validate) e
-#           pubblicazione delle tracce e del report di qualità come artefatto scaricabile (la parte "CD").
+# test                 ad ogni push e pull request: test unitari, test di integrazione con SUMO (pacchetto
+#                      pip eclipse-sumo, la stessa versione del PC), JSON Schema allineato al codice,
+#                      pipeline DVC valida.
+# dataset-di-esempio   dopo i test: la pipeline dei dati su un campione (2 episodi brevi per scenario ->
+#                      build -> validate) e pubblicazione delle tracce e del report di qualità come artefatto
+#                      scaricabile (la parte "CD"). Il dataset completo è versionato con DVC, non qui.
 #
 # Niente GPU: il fine-tuning e il benchmark del modello restano sul server GPU; qui si verifica il codice.
 name: CI
@@ -60,7 +62,7 @@ jobs:
       - name: Pipeline DVC valida
         run: dvc dag
 
-  smoke:
+  dataset-di-esempio:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -85,21 +87,21 @@ jobs:
       - name: Generazione (2 episodi da 40 s per scenario)
         run: |
           for sc in lane_merge unsignalized_intersection adaptive_convoy; do
-            python scripts/run_scenario.py "$sc" --episodes 2 --duration 40 --out smoke/raw
+            python scripts/run_scenario.py "$sc" --episodes 2 --duration 40 --out esempio/raw
           done
 
       - name: Costruzione del dataset
-        run: python scripts/build_dataset.py --raw smoke/raw --out smoke/processed --splits smoke/splits
+        run: python scripts/build_dataset.py --raw esempio/raw --out esempio/processed --splits esempio/splits
 
       - name: Report di qualità
         # --no-fail: con 6 episodi le soglie di copertura degli edge case non possono essere raggiunte;
         # il job verifica che la pipeline giri e produca il report, le soglie valgono sul dataset completo.
-        run: python scripts/validate_dataset.py --raw smoke/raw --processed smoke/processed --report smoke/report --no-fail
+        run: python scripts/validate_dataset.py --raw esempio/raw --processed esempio/processed --report esempio/report --no-fail
 
       - uses: actions/upload-artifact@v7
         with:
-          name: smoke-dataset
+          name: dataset-di-esempio
           path: |
-            smoke/raw
-            smoke/report
+            esempio/raw
+            esempio/report
           retention-days: 14
