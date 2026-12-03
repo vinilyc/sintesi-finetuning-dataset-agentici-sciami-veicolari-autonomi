@@ -8,6 +8,8 @@ dataset di fine-tuning validato e versionato. Su quel dataset si addestra un mod
 (Phi-3-mini). Il modello si valuta su un benchmark di ragionamento spaziale e temporale, e in simulazione mentre
 guida i veicoli.
 
+Una spiegazione completa del progetto, dall'idea ai risultati, è in [docs/panoramica.md](docs/panoramica.md).
+
 ## Obiettivi della proposta e dove sono coperti
 
 | Obiettivo | Contenuto | Codice | Documentazione |
