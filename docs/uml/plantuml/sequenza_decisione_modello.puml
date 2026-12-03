@@ -1,0 +1,24 @@
+@startuml sequenza_decisione_modello
+' Sequenza: la decisione presa dal modello in simulazione (valutazione in closed loop e demo).
+' Rigenerazione: java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign left
+autonumber
+
+participant "Simulazione" as E
+participant "Controller" as C
+participant "Modello\n(Phi-3 + LoRA)" as M
+participant "SUMO" as S
+
+E -> C : scena di ogni agente
+C -> M : domanda: cosa fai?
+M --> C : ragionamento e decisione (testo)
+alt decisione valida e sicura
+  C --> E : azione del modello
+else risposta non leggibile o pericolosa
+  C --> E : azione della regola esperta
+end
+E -> S : applica l'azione
+@enduml

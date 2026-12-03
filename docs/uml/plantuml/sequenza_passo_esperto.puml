@@ -1,0 +1,24 @@
+@startuml sequenza_passo_esperto
+' Sequenza: un passo di simulazione in cui gli agenti decidono con le regole esperte (così nasce una traccia).
+' Rigenerazione: java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign left
+autonumber
+
+participant "Simulazione" as E
+participant "SUMO" as S
+participant "Agente" as A
+database "Dataset" as T
+
+E -> S : avanza fino alla prossima decisione (0,5 s)
+S --> E : posizioni e velocità dei veicoli
+loop per ogni agente
+  E -> A : percezione\n(veicoli vicini, messaggi V2V)
+  A -> A : ricorda, ragiona,\nsceglie la manovra
+  A --> E : ragionamento e azione
+end
+E -> S : applica le azioni
+E -> T : salva una traccia per decisione\n(percezione, ragionamento, azione)
+@enduml

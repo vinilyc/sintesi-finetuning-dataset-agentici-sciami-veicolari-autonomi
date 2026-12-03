@@ -174,7 +174,7 @@ trovato tre difetti nel protocollo. Per esempio, due veicoli confrontavano dati 
 entrambi la precedenza. Ognuno ha ora un test di regressione.
 
 **Versionamento.**
-- **DVC** (`dvc.yaml`, `dvc.lock`): ogni stage (generate, build, validate, qa, qa2, benchmark, train) dichiara
+- **DVC** (`dvc.yaml`, `dvc.lock`): ogni stage (generate, build, validate, qa, qa2, benchmark, train_phi3_*) dichiara
   input e output. `dvc.lock` ne registra gli hash, e `dvc repro` riesegue solo ciò che è cambiato. Un commit git
   identifica quindi esattamente una versione di dati, codice e configurazione.
 - **Schema**: versione nello schema Pydantic, esportato come JSON Schema in `docs/schema/`.
@@ -415,8 +415,17 @@ l'esperto: +0,89 s per episodio, intervallo [−9,8; +11,6].
   - le primitive e la loro composizione;
   - la separazione fra tipi addestrati ed esclusi;
   - il decoder.
-- **UML**: [architettura.md](uml/architettura.md), con diagrammi di pacchetti, classi, moduli e pipeline.
-  Sequenza e casi d'uso sono in [modello_agentivo.md](simulazione/modello_agentivo.md).
+- **UML**: [architettura.md](uml/architettura.md). I diagrammi richiesti dalla proposta sono in notazione UML
+  (PlantUML):
+  - componenti;
+  - tre sequenze: passo esperto, decisione del modello, addestramento con valutazione.
+
+  In Mermaid ci sono pipeline, package, moduli e classi.
+- **CI/CD** (`.github/workflows/ci.yml`, GitHub Actions). A ogni push e pull request:
+  - test unitari e di integrazione con SUMO;
+  - controllo che il JSON Schema corrisponda al codice;
+  - validità della pipeline DVC;
+  - una mini-pipeline dei dati (6 episodi → dataset → report di qualità), pubblicata come artefatto scaricabile.
 - **Configurazione dichiarativa**: ogni esperimento è un file YAML validato da Pydantic (un campo sconosciuto è
   un errore).
 - **Riproducibilità**: semi ovunque, DVC per i dati, uno stato riprendibile per ogni processo lungo (benchmark,

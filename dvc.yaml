@@ -1,5 +1,6 @@
-# Dataset pipeline: generate (O3) -> build (O3) -> validate (O4).
-# Training pipeline: train (O5, round 0) -> self_improve (closed-loop rounds, benchmark, report).
+# Dataset pipeline: generate (O3) -> build (O3) -> validate (O4); qa, qa2 (domande di addestramento) e
+# benchmark (benchmark di dominio, O5).
+# Modello (O5): train_phi3_v2, train_phi3_v3 (Phi-3-mini). Estensione: train -> self_improve (Qwen, congelati).
 # Run from the activated virtual environment:  dvc repro   (or: dvc repro validate)
 stages:
   generate:
@@ -96,7 +97,54 @@ stages:
     outs:
       - data/benchmarks/domain
 
+  # Phi-3-mini (O5). Il fine-tuning gira sul server GPU (circa 16 h su una L40 condivisa): l'adapter si
+  # riporta sul PC e si registra con `dvc commit <stage>`, senza rieseguire lo stage.
+  # Il round 0 è stato addestrato sul dataset 1.6.0, prima della riscrittura del ragionamento (1.7.0), che
+  # non è più in data/: lo stage è congelato (frozen) e ne versiona solo l'adapter.
+  train_phi3_r0:
+    frozen: true
+    cmd: python scripts/train_sft.py --config configs/training_phi3.yaml
+    deps:
+      - configs/training_phi3.yaml
+    outs:
+      - models/phi3_cot_round_00/adapter
+      - models/phi3_cot_round_00/train_log.json
+
+  train_phi3_v2:
+    cmd: python scripts/train_sft.py --config configs/training_phi3_v2.yaml
+    deps:
+      - scripts/train_sft.py
+      - src/training/sft.py
+      - src/training/data.py
+      - src/training/config.py
+      - src/training/models.py
+      - configs/training_phi3_v2.yaml
+      - data/processed/cot/train.jsonl
+      - data/qa/train.jsonl
+    outs:
+      - models/phi3_cot_v2_round_00/adapter
+      - models/phi3_cot_v2_round_00/train_log.json
+
+  train_phi3_v3:
+    cmd: python scripts/train_sft.py --config configs/training_phi3_v3.yaml
+    deps:
+      - scripts/train_sft.py
+      - src/training/sft.py
+      - src/training/data.py
+      - src/training/config.py
+      - src/training/models.py
+      - configs/training_phi3_v3.yaml
+      - data/processed/cot/train.jsonl
+      - data/qa2/train.jsonl
+    outs:
+      - models/phi3_cot_v3_round_00/adapter
+      - models/phi3_cot_v3_round_00/train_log.json
+
+  # Estensione oltre la proposta: Qwen2.5-0.5B e ciclo di auto-miglioramento in closed loop, prodotti con
+  # versioni precedenti del dataset (fino alla 1.6.0). Congelati (frozen): dvc repro non li riesegue.
+  # I risultati sono in models/round_00, runs/self_improve e reports/training.
   train:
+    frozen: true
     cmd: python scripts/train_sft.py
     deps:
       - scripts/train_sft.py
@@ -113,6 +161,7 @@ stages:
       - models/round_00
 
   self_improve:
+    frozen: true
     cmd: python scripts/self_improve.py
     deps:
       - scripts/self_improve.py

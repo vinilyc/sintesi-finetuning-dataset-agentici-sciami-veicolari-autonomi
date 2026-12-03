@@ -1,14 +1,105 @@
 # Architettura del codice: diagrammi UML
 
-Tre viste dello stesso codice, ricavate dagli `import` effettivi dei moduli (`src/`, `scripts/`) e da `dvc.yaml`:
+Sei viste dello stesso codice, ricavate dagli `import` effettivi dei moduli (`src/`, `scripts/`) e da `dvc.yaml`.
 
-1. **Pipeline**: stage DVC, script, configurazioni e artefatti che si passano;
-2. **Dipendenze tra i moduli**: package, poi i moduli strato per strato (chi importa chi);
-3. **Gerarchie e interfacce** (diagramma delle classi): le classi astratte e i protocolli che rendono intercambiabili policy, scenari e controller.
+Le prime tre sono i diagrammi richiesti dalla proposta (componenti, sequenze, casi d'uso), in notazione UML
+standard con [PlantUML](https://plantuml.com/). I sorgenti sono in [plantuml/](plantuml/) e gli SVG accanto a
+questo file.
 
-I diagrammi sono in [Mermaid](https://mermaid.js.org/) (GitHub li disegna direttamente); le versioni SVG sono accanto a questo file.
+1. **Casi d'uso**: chi usa il sistema e per fare cosa;
+2. **Componenti**: i cinque blocchi del sistema, i dati che si passano e i programmi esterni;
+3. **Sequenze**: un passo di simulazione con le regole esperte, la decisione presa dal modello,
+   l'addestramento con la valutazione.
 
-## 1. Pipeline: stage DVC, script e configurazioni
+Queste tre viste restano volutamente ad alto livello, per spiegare il sistema. Le altre tre, in
+[Mermaid](https://mermaid.js.org/) (GitHub le disegna direttamente), scendono nella struttura interna del
+codice:
+
+4. **Pipeline**: stage DVC, script, configurazioni e artefatti;
+5. **Dipendenze tra i moduli**: package, poi i moduli strato per strato (chi importa chi);
+6. **Gerarchie e interfacce** (diagramma delle classi): le classi astratte e i protocolli che rendono
+   intercambiabili policy, scenari e controller.
+
+Rigenerare gli SVG dei diagrammi PlantUML (Java 17 e il jar di PlantUML, non incluso nel repository):
+
+```powershell
+java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
+```
+
+## 1. Casi d'uso
+
+- **Studente**: genera il dataset, ne controlla la qualità, addestra e valuta il modello.
+- **Docente**: legge il report di qualità e guarda la demo con gli agenti guidati dal modello.
+- **GitHub Actions**: esegue i test a ogni modifica del codice.
+- **SUMO**: il simulatore di traffico, un sistema esterno.
+
+**«include»** significa che un caso d'uso contiene sempre l'altro. Generare il dataset, valutare il modello e
+vedere la demo richiedono tutti di simulare il traffico.
+
+| Caso d'uso | Come si esegue |
+|---|---|
+| Generare il dataset | `dvc repro build` (`generate_dataset.py`, `build_dataset.py`) |
+| Controllare la qualità | `dvc repro validate` → `reports/quality/report.md` |
+| Addestrare il modello | `train_sft.py --config configs/training_phi3_v3.yaml` |
+| Valutare il modello | `eval_benchmark.py`, `compare_benchmark.py`, `final_eval.py` |
+| Vedere la demo | `run_learned.py <scenario> --gui` oppure `--carla` |
+| Eseguire i test | `.github/workflows/ci.yml` |
+
+## 2. Componenti
+
+![Diagramma dei componenti](componenti.svg)
+
+Cinque blocchi, uno per package di `src/`.
+
+| Componente | Package | Cosa fa |
+|---|---|---|
+| Agenti | `src/agents` | ogni veicolo percepisce, ragiona e sceglie un'azione con le regole del suo scenario |
+| Simulazione | `src/simulation` | fa avanzare SUMO, consegna i messaggi V2V, chiede le decisioni agli agenti e le applica |
+| Dataset | `src/dataset` | esegue gli episodi, trasforma le tracce in campioni di addestramento e ne misura la qualità |
+| Benchmark | `src/benchmark` | costruisce le domande spaziali e temporali e assegna il punteggio alle risposte |
+| Modello | `src/training` | addestra Phi-3-mini con LoRA e lo usa per guidare gli agenti in simulazione |
+
+**Perché il sistema è modulare.** La simulazione chiede le decisioni attraverso un'interfaccia unica
+(`DecisionController`). Non sa se a rispondere sono le regole esperte o il modello. Per questo lo stesso codice
+serve sia a generare il dataset sia a valutare il modello.
+
+## 3. Sequenze
+
+### 3.1 Un passo di simulazione con le regole esperte
+
+![Sequenza di un passo con le regole esperte](sequenza_passo_esperto.svg)
+
+Ogni 0,5 s di simulazione:
+1. ogni agente riceve la sua percezione;
+2. ragiona e sceglie una manovra;
+3. solo quando tutti hanno deciso, le azioni vengono applicate.
+
+In questo modo nessun agente vede in anticipo la scelta di un altro. Ogni decisione diventa una traccia del
+dataset, con la forma percezione → ragionamento → azione.
+
+### 3.2 La decisione presa dal modello
+
+![Sequenza della decisione del modello](sequenza_decisione_modello.svg)
+
+Il controller mostra al modello la scena di ogni agente e legge la decisione dalla risposta. Se la risposta non
+si legge, o porterebbe a una situazione pericolosa, si esegue l'azione della regola esperta, e il caso viene
+contato nei risultati. Il modello quindi non può causare incidenti per un errore di formato. Questa parte
+copre l'obiettivo O6 (un agente che usa il modello per decidere in simulazione).
+
+### 3.3 Addestramento e valutazione
+
+![Sequenza di addestramento e valutazione](sequenza_addestramento_valutazione.svg)
+
+**Addestramento.** Phi-3-mini resta congelato; si aggiornano solo i pesi LoRA (circa lo 0,7% dei parametri).
+Avviene sul server GPU e riparte dall'ultimo checkpoint se si interrompe.
+
+**Valutazione.** Il modello risponde alle domande del benchmark. Il report riporta:
+- l'accuratezza per tipo di domanda;
+- il confronto con il modello precedente (test di McNemar sulle stesse domande).
+
+Questa parte copre l'obiettivo O5.
+
+## 4. Pipeline: stage DVC, script e configurazioni
 
 ```mermaid
 flowchart LR
@@ -16,72 +107,100 @@ flowchart LR
         scen_yaml["scenarios/*.yaml"]
         dataset_yaml["dataset.yaml"]
         quality_yaml["quality.yaml"]
-        training_yaml["training.yaml<br/>training_lane_merge*.yaml"]
+        bench_yaml["benchmark.yaml"]
+        phi3_yaml["training_phi3*.yaml"]
+        training_yaml["training*.yaml<br/>(Qwen, estensione)"]
     end
 
     subgraph DVC["stage DVC (dvc.yaml) → scripts/"]
         generate["generate<br/>generate_dataset.py"]
         build["build<br/>build_dataset.py"]
         validate["validate<br/>validate_dataset.py"]
-        train["train<br/>train_sft.py"]
-        self_improve["self_improve<br/>self_improve.py"]
+        qa["qa, qa2<br/>build_qa.py"]
+        benchmark["benchmark<br/>build_benchmark.py"]
+        train_phi3["train_phi3_r0, _v2, _v3<br/>train_sft.py"]
+        train["train (congelato)<br/>train_sft.py"]
+        self_improve["self_improve (congelato)<br/>self_improve.py"]
     end
 
     subgraph ART["artefatti"]
         raw[("data/raw<br/>tracce degli episodi")]
         processed[("data/processed, data/splits<br/>campioni instruct / cot")]
         quality_rep[("reports/quality")]
-        round0[("models/round_00<br/>adapter LoRA")]
-        runs[("runs/self_improve*<br/>round, benchmark, adapter")]
-        training_rep[("reports/training")]
+        qa_data[("data/qa, data/qa2<br/>domande di addestramento")]
+        bench_data[("data/benchmarks<br/>benchmark di dominio")]
+        phi3[("models/phi3_cot_*<br/>adapter LoRA")]
+        bench_rep[("reports/benchmark")]
+        round0[("models/round_00")]
+        runs[("runs/self_improve*")]
     end
 
-    demo["run_learned.py<br/>demo in sumo-gui / CARLA"]
+    eval["eval_benchmark.py<br/>compare_benchmark.py"]
+    demo["run_learned.py, serve_model.py<br/>demo in sumo-gui / CARLA"]
+    final_eval["final_eval.py<br/>closed loop su semi nuovi"]
     run_scenario["run_scenario.py<br/>episodio con le policy esperte"]
-    final_eval["final_eval.py<br/>valutazione finale su semi nuovi"]
-    counterfactual["counterfactual.py<br/>rami controfattuali dei rollout"]
 
-    scen_yaml --> generate
-    dataset_yaml --> generate & build
+    scen_yaml --> generate & run_scenario
+    dataset_yaml --> generate & build & qa
     quality_yaml --> validate
-    training_yaml --> train & self_improve & demo & final_eval & counterfactual
+    bench_yaml --> benchmark & eval
+    phi3_yaml --> train_phi3 & eval & demo & final_eval
+    training_yaml --> train & self_improve
 
     generate --> raw --> build --> processed
     raw & processed --> validate --> quality_rep
-    processed --> train --> round0
-    round0 & processed --> self_improve --> runs & training_rep
-    runs --> demo & final_eval & counterfactual
-    scen_yaml --> run_scenario
+    raw --> qa --> qa_data
+    raw --> benchmark --> bench_data
+    processed & qa_data --> train_phi3 --> phi3
+    phi3 & bench_data --> eval --> bench_rep
+    phi3 --> demo & final_eval
+    processed --> train --> round0 --> self_improve --> runs
 ```
 
-## 2. Dipendenze tra i moduli
+Il fine-tuning di Phi-3 gira sul server GPU. L'adapter si riporta sul PC e si registra con
+`dvc commit train_phi3_v3`, senza rieseguire lo stage.
 
-Una freccia tratteggiata `A ..> B` significa "A importa B"; una freccia con triangolo indica una classe del modulo che eredita da una classe dell'altro. Per leggibilità le dipendenze sono divise in tre viste e sono omesse le frecce verso i due moduli usati quasi ovunque:
+Il round 0 di Phi-3 e gli stage del Qwen sono **congelati** (`frozen`): sono stati addestrati su versioni
+precedenti del dataset, e `dvc repro` non li riesegue. I loro output restano versionati.
 
-- `src/agents/schema.py`, il modello dei dati (percezione, messaggi V2V, ragionamento, `DecisionStep`), importato da 26 moduli;
+## 5. Dipendenze tra i moduli
+
+Una freccia tratteggiata `A ..> B` significa "A importa B"; una freccia con triangolo indica una classe del
+modulo che eredita da una classe dell'altro. Per leggibilità le dipendenze sono divise in viste e sono omesse
+le frecce verso i due moduli usati quasi ovunque:
+
+- `src/agents/schema.py`, il modello dei dati (percezione, messaggi V2V, ragionamento, `DecisionStep`);
 - `src/utils/config.py`, percorsi del progetto e setup di SUMO/CARLA, importato da tutti gli script.
 
-### 2.1 Package
+### 5.1 Package
 
 ```mermaid
 flowchart TB
     scripts["scripts/<br/>entry point degli stage DVC e delle demo"]
-    training["src/training<br/>fine-tuning, inferenza, closed loop"]
-    dataset["src/dataset<br/>generazione, curation, formati, qualità"]
+    training["src/training<br/>fine-tuning, inferenza, closed loop, servizio HTTP"]
+    benchmark["src/benchmark<br/>domande spaziali e temporali, punteggio"]
+    dataset["src/dataset<br/>generazione, curation, formati, domande, qualità"]
     simulation["src/simulation<br/>SUMO, scenari, runner, CARLA"]
     agents["src/agents<br/>schema, agente PRA, policy esperte"]
     utils["src/utils<br/>config"]
 
-    scripts -.-> training & dataset & simulation
+    scripts -.-> training & benchmark & dataset & simulation
     training -.-> dataset & simulation & agents
-    dataset -.-> simulation & agents
+    benchmark -.-> dataset & agents
+    dataset -.-> benchmark & simulation & agents
     simulation -.-> agents
     scripts & training & simulation -.-> utils
 ```
 
-Le dipendenze vanno in una sola direzione (nessun ciclo di import): gli agenti non conoscono il simulatore, il simulatore non conosce il dataset, e solo `training` vede tutti gli strati.
+A livello di moduli non ci sono cicli di import. Gli agenti non conoscono il simulatore, il simulatore non
+conosce il dataset, e solo `training` vede tutti gli strati.
 
-### 2.2 Agenti e simulazione
+Fra i package `dataset` e `benchmark` le dipendenze vanno nelle due direzioni, ma su moduli diversi:
+- `dataset/qa.py` → `benchmark/questions.py`;
+- `benchmark/questions.py` → `dataset/formats.py`, `dataset/io.py`.
+
+
+### 5.2 Agenti e simulazione
 
 ```mermaid
 classDiagram
@@ -200,9 +319,9 @@ classDiagram
 
 Ogni scenario (`simulation/scenarios/*.py`) costruisce la rete con `netgen` e crea gli agenti con la policy esperta corrispondente; `runner` fa avanzare SUMO, passa a ogni agente la percezione (`sensors`) e i messaggi (`v2v`) e raccoglie le metriche. `Episode` esegue l'episodio un passo alla volta, con `checkpoint()` e `fork()` per i rami controfattuali. `ports` dà a ogni processo che avvia SUMO in parallelo un insieme di porte TraCI disgiunto da quello degli altri.
 
-### 2.3 Dataset e training
+### 5.3 Dataset, benchmark e training
 
-I moduli nel gruppo `uso` sono quelli della vista 2.2 usati da questi package.
+I moduli nel gruppo `uso` sono quelli della vista 5.2 usati da questi package.
 
 ```mermaid
 classDiagram
@@ -215,6 +334,7 @@ classDiagram
         class ports
         class agent_base
         class policies_common
+        class policies_merge
         class reasoning
     }
 
@@ -244,6 +364,22 @@ classDiagram
         class dataset_report {
             make_figures()
         }
+        class qa {
+            build()
+            PRIMITIVES
+        }
+    }
+
+    namespace benchmark {
+        class questions {
+            GENERATORS
+            build()
+        }
+        class scoring {
+            score()
+            summarize()
+            compare()
+        }
     }
 
     namespace training {
@@ -257,9 +393,16 @@ classDiagram
         class sft {
             train()
         }
+        class models {
+            load_causal_lm()
+        }
         class inference {
             DecisionModel
             GraphDecoder
+        }
+        class service {
+            ModelServer
+            RemoteModel
         }
         class controller {
             LearnedController
@@ -301,13 +444,20 @@ classDiagram
     quality ..> io
     quality ..> reasoning
     formats ..> policies_common : safe_gap()
+    qa ..> questions : generatori
+    qa ..> io
+    questions ..> formats : render_prompt()
+    questions ..> io
+    questions ..> policies_merge
 
     training_config ..> formats
     training_config ..> generation
     data ..> formats
     sft ..> training_config
     sft ..> data
+    sft ..> models
     inference ..> training_config
+    inference ..> models
     controller ..> agent_base
     controller ..> formats
     controller ..> data
@@ -347,24 +497,29 @@ classDiagram
     training_report ..> dataset_report
 ```
 
-`formats` è il punto d'incontro fra le fasi: lo stesso testo del prompt serve a costruire il dataset, ad addestrare il modello e a interrogarlo in closed loop (fase 3), e per calcolare la distanza di sicurezza mostrata nel prompt usa la stessa `safe_gap()` delle policy esperte.
+`formats` è il punto d'incontro fra le fasi: lo stesso testo del prompt serve a costruire il dataset, ad addestrare il modello, a interrogarlo in closed loop e a porre le domande del benchmark, e per calcolare la distanza di sicurezza mostrata nel prompt usa la stessa `safe_gap()` delle policy esperte.
 
-### 2.4 Script
+### 5.4 Script
 
 | Script | Stage DVC | Moduli usati |
 | --- | --- | --- |
 | `generate_dataset.py` | `generate` | `dataset/generation` |
 | `build_dataset.py` | `build` | `dataset/build` |
 | `validate_dataset.py` | `validate` | `dataset/formats`, `io`, `quality`, `report`; `simulation/scenarios` |
-| `train_sft.py` | `train` | `training/config`, `data`, `sft` |
+| `build_qa.py` | `qa`, `qa2` | `dataset/qa` |
+| `build_benchmark.py` | `benchmark` | `benchmark/questions` |
+| `train_sft.py` | `train_phi3_*`, `train` | `training/config`, `data`, `sft` |
+| `eval_benchmark.py` | — | `benchmark/scoring`; `training/config`, `data`, `evaluation`, `inference` |
+| `compare_benchmark.py` | — | `benchmark/scoring`; `training/data` |
+| `serve_model.py` | — | `training/config`, `inference`, `service` |
 | `self_improve.py` | `self_improve` | `training/config`, `loop`, `report` |
 | `counterfactual.py` | — | `training/config`, `counterfactual` |
 | `final_eval.py` | — | `training/config`, `final_eval` |
 | `run_scenario.py` | — | `simulation/runner`, `scenarios` |
-| `run_learned.py` | — | `simulation/runner`, `scenarios`, `cosim`; `training/config`, `controller`, `inference`, `evaluation`, `loop`, `sft` |
+| `run_learned.py` | — | `simulation/runner`, `scenarios`, `cosim`; `training/config`, `controller`, `inference`, `service`, `evaluation`, `loop`, `sft` |
 | `export_schema.py` | — | `agents/schema` |
 
-## 3. Gerarchie e interfacce
+## 6. Gerarchie e interfacce
 
 ```mermaid
 classDiagram
@@ -451,4 +606,4 @@ classDiagram
 - **Fine dell'episodio**: con `until_finished` il runner si ferma appena `Scenario.finished()` è vero (nella fusione di corsie: tutti i veicoli della rampa immessi o falliti), entro la durata massima configurata.
 - **Co-simulazione**: `CarlaCoSimulation` è un secondo client TraCI che replica l'episodio in CARLA tramite `carla_bridge.py`, eseguito con l'interprete di `.venv-carla`.
 
-I file SVG si rigenerano da questo documento con [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) (`mmdc -i <blocco>.mmd -o <nome>.svg`).
+Per inserire i diagrammi Mermaid in un documento si esportano in SVG con [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) (`mmdc -i <blocco>.mmd -o <nome>.svg`) o da [mermaid.live](https://mermaid.live).

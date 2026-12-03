@@ -1,0 +1,41 @@
+@startuml componenti
+' Diagramma dei componenti: i cinque blocchi del sistema, i dati che si passano e i programmi esterni.
+' Rigenerazione: java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam componentStyle uml2
+skinparam component {
+  BackgroundColor #F5F8FC
+  BorderColor #3B6EA5
+}
+skinparam artifact {
+  BackgroundColor #FFFDF2
+  BorderColor #A58A3B
+}
+
+component "Agenti\n(percezione, ragionamento, azione)" as Agents
+component "Simulazione" as Simulation
+component "Dataset" as Dataset
+component "Benchmark" as Benchmark
+component "Modello\n(addestramento e uso)" as Model
+
+artifact "Tracce e campioni\n(file JSONL)" as Data
+artifact "Modello addestrato\n(adapter LoRA)" as Adapter
+
+component "SUMO" as SUMO <<esterno>>
+component "Phi-3-mini" as Phi3 <<esterno>>
+
+Simulation --> Agents : chiede le decisioni
+Simulation --> SUMO : muove i veicoli
+Dataset --> Simulation : esegue gli episodi
+Dataset --> Data : scrive
+Benchmark --> Data : legge
+Benchmark --> Model : valuta
+Model --> Data : legge
+Model --> Phi3 : specializza
+Model --> Adapter : scrive
+Model --> Simulation : guida gli agenti
+@enduml

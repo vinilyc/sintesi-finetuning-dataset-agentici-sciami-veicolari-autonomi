@@ -18,7 +18,7 @@ Una spiegazione completa del progetto, dall'idea ai risultati, è in [docs/panor
 | O3 | sintesi delle tracce, formati instruction-following e Chain-of-Thought, domande di addestramento | `src/dataset`, `scripts/generate_dataset.py`, `scripts/build_dataset.py`, `scripts/build_qa.py` | [sintesi del dataset](docs/dataset/sintesi_dataset.md) |
 | O4 | metriche di qualità (completezza, consistenza, bilanciamento, realismo), schema, versionamento DVC | `src/dataset/quality.py`, `scripts/validate_dataset.py`, `dvc.yaml` | [qualità](docs/dataset/qualita.md), [report](reports/quality/report.md) |
 | O5 | fine-tuning di Phi-3-mini (LoRA) e benchmark di ragionamento spaziale/temporale | `src/training`, `src/benchmark`, `scripts/train_sft.py`, `scripts/eval_benchmark.py` | [fine-tuning](docs/addestramento/fine_tuning.md), [benchmark](docs/addestramento/benchmark.md), [Phi-3 v2](docs/addestramento/phi3_v2.md), [Phi-3 v3](docs/addestramento/phi3_v3.md) |
-| O6 | agente che usa il modello in simulazione, valutazione in closed loop, UML, test | `src/training/controller.py`, `scripts/run_learned.py`, `scripts/final_eval.py`, `tests/` | [architettura e UML](docs/uml/architettura.md) |
+| O6 | agente che usa il modello in simulazione, valutazione in closed loop, UML (casi d'uso, componenti, sequenze), test, CI/CD | `src/training/controller.py`, `scripts/run_learned.py`, `scripts/final_eval.py`, `tests/`, `.github/workflows/ci.yml` | [architettura e UML](docs/uml/architettura.md) |
 
 Il ciclo di auto-miglioramento in closed loop (DAgger, rietichettatura controfattuale), sperimentato con
 Qwen2.5-0.5B sulla fusione di corsie, è un'estensione oltre la proposta. È descritto in
@@ -37,13 +37,14 @@ src/training/             fine-tuning LoRA, inferenza, controller nel simulatore
 configs/                  scenari, piano del dataset, soglie di qualità, benchmark, addestramento (un file per modello)
 scripts/                  punti di ingresso a riga di comando (uno per stage della pipeline)
 docs/                     documentazione per argomento: simulazione, dataset, addestramento, UML, JSON Schema
+.github/workflows/         CI: test unitari e con SUMO, schema, DVC, mini-pipeline dei dati con report scaricabile
 reports/                  report di qualità del dataset, dell'addestramento e del benchmark
 tests/                    test unitari e di integrazione con SUMO (pytest)
-dvc.yaml                  pipeline riproducibile: generate → build → validate → qa, qa2 → benchmark → train → self_improve
+dvc.yaml                  pipeline riproducibile: generate → build → validate; qa, qa2, benchmark; train_phi3_r0/v2/v3
 ```
 
-I dati (`data/`), i modelli (`models/`) e gli esperimenti (`runs/`) sono versionati con DVC o tenuti in locale.
-Non sono nel repository git.
+I dati (`data/`) e gli adapter Phi-3 (`models/`) sono versionati con DVC: `dvc.lock` ne registra gli hash. Gli
+esperimenti (`runs/`) restano in locale. Nessuno di questi file è nel repository git.
 
 ## Requisiti
 

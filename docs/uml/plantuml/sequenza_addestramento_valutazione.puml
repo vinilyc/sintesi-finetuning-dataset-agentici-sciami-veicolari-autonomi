@@ -1,0 +1,29 @@
+@startuml sequenza_addestramento_valutazione
+' Sequenza: fine-tuning di Phi-3-mini e valutazione sul benchmark.
+' Rigenerazione: java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam sequenceMessageAlign left
+autonumber
+
+actor "Studente" as R
+participant "Addestramento" as TR
+participant "Modello\n(Phi-3 + LoRA)" as M
+participant "Benchmark" as B
+database "Report" as RB
+
+== addestramento (server GPU) ==
+R -> TR : avvia con la configurazione
+TR -> M : esempi: decisioni del dataset\ne domande di addestramento
+M -> M : aggiorna solo i pesi LoRA
+TR --> R : modello addestrato
+
+== valutazione ==
+R -> B : valuta il modello
+loop per ogni domanda
+  B -> M : domanda spaziale o temporale
+  M --> B : risposta
+end
+B -> RB : accuratezza per tipo di domanda\ne confronto con il modello precedente
+@enduml

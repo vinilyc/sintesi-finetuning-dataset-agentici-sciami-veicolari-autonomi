@@ -163,60 +163,17 @@ classDiagram
     Action *-- "*" V2VMessage : messages
 ```
 
-### 7.2 Componenti della pipeline di simulazione
+### 7.2 Sequenza di un passo di decisione
 
-```mermaid
-flowchart LR
-    CFG[configs/scenarios/*.yaml] --> SC[Scenario<br/>lane_merge / intersection / convoy]
-    SC -- build --> NET[netconvert<br/>.net/.rou/.sumocfg]
-    NET --> SUMO[(SUMO via TraCI<br/>SumoEnv)]
-    RUN[EpisodeRunner] --> SUMO
-    RUN --> SEN[SensorModel]
-    RUN --> V2V[V2VChannel]
-    RUN --> AG[VehicleAgent x N]
-    SC -- create_agent / road_context / eventi --> RUN
-    RUN --> OUT[traces.jsonl + metadata.json<br/>data/raw/&lt;scenario&gt;/&lt;episodio&gt;]
-```
+Il ciclo percezione → ragionamento → azione dentro un passo di simulazione (`Episode.advance` in
+`src/simulation/runner.py`). Tutti gli agenti decidono sugli stati letti da SUMO nello stesso istante; solo dopo
+si applicano le azioni e si inviano i messaggi, così nessun agente vede l'azione di un altro prima di decidere.
+L'esito di ogni decisione (velocità, cambio di corsia, collisione) si registra `outcome_every` passi dopo.
 
-### 7.3 Sequenza di un passo di decisione
+![Sequenza di un passo di decisione con le policy esperte](../uml/sequenza_passo_esperto.svg)
 
-```mermaid
-sequenceDiagram
-    participant R as EpisodeRunner
-    participant S as SUMO (TraCI)
-    participant Sc as Scenario
-    participant Se as SensorModel
-    participant C as V2VChannel
-    participant A as VehicleAgent
-    R->>S: simulationStep()
-    R->>Sc: on_step(ctx) (eventi edge case)
-    R->>C: deliver(step, posizioni)
-    C-->>R: inbox per agente
-    loop ogni agente (ogni Δt = 0.5 s)
-        R->>Sc: road_context(veicolo)
-        R->>Se: perceive(env, veicolo, road, inbox)
-        Se-->>R: Perception
-        R->>A: step(Perception)
-        A->>A: perceive → reason → act
-        A-->>R: Reasoning, Action
-        R->>S: apply(Action) (setSpeed / changeLane)
-        R->>C: send(messaggi)
-        R->>R: registra DecisionStep
-    end
-    R->>R: risolve gli esiti a t + h
-```
-
-### 7.4 Casi d'uso
-
-```mermaid
-flowchart LR
-    U((Ricercatore)) --> UC1[Configurare uno scenario]
-    U --> UC2[Generare episodi / tracce]
-    U --> UC3[Forzare edge case]
-    U --> UC4[Ispezionare in sumo-gui]
-    U --> UC5[Esportare lo JSON Schema]
-    UC2 --> UC6[Validare le tracce<br/>schema + test di coerenza]
-```
+I diagrammi dei componenti e dei casi d'uso, e la sequenza della decisione presa dal modello, sono in
+[architettura.md](../uml/architettura.md).
 
 ## 8. Scelte progettuali e limiti
 

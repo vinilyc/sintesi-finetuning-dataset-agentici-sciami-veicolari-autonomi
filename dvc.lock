@@ -447,3 +447,65 @@ stages:
       md5: 3d18cc2a78b5830ff5118805efc6ddc4.dir
       size: 4913822
       nfiles: 2
+  train_phi3_r0:
+    cmd: python scripts/train_sft.py --config configs/training_phi3.yaml
+    deps:
+    - path: configs/training_phi3.yaml
+      hash: md5
+      md5: 8898039ead6a8b9590a15aa4c5bca5b6
+      size: 2859
+    outs:
+    - path: models/phi3_cot_round_00/adapter
+      hash: md5
+      md5: 60c78e8fc70f79c8f9864a46ee68920c.dir
+      size: 53999910
+      nfiles: 7
+    - path: models/phi3_cot_round_00/train_log.json
+      hash: md5
+      md5: 22605d87df1a003b5f4e10a2bcffbd1e
+      size: 15551
+  train_phi3_v2:
+    cmd: python scripts/train_sft.py --config configs/training_phi3_v2.yaml
+    deps:
+    - path: configs/training_phi3_v2.yaml
+      hash: md5
+      md5: ec8f24503724186ac21e0f53643aba4c
+      size: 4197
+    - path: data/processed/cot/train.jsonl
+      hash: md5
+      md5: a2b62de7c34ba11d6435dc44ae107a98
+      size: 171868813
+    - path: data/qa/train.jsonl
+      hash: md5
+      md5: ec0c88ada14373ed70f1d976c1ad61e2
+      size: 16213110
+    - path: scripts/train_sft.py
+      hash: md5
+      md5: 8616099d5a57de3546c3072b38870215
+      size: 2878
+    - path: src/training/config.py
+      hash: md5
+      md5: 43b2e257dfec7e2bb6aae3c60e4f6746
+      size: 9254
+    - path: src/training/data.py
+      hash: md5
+      md5: 886d4cdd67277fd3ea56bcb9e0916168
+      size: 1637
+    - path: src/training/models.py
+      hash: md5
+      md5: 539d45f3ba510ca727fb127f624adaf2
+      size: 2449
+    - path: src/training/sft.py
+      hash: md5
+      md5: eecd470e275695aeaa2060472f63e1e4
+      size: 5122
+    outs:
+    - path: models/phi3_cot_v2_round_00/adapter
+      hash: md5
+      md5: 98b4055b10d95499e0a8c5bcaa2c91bb.dir
+      size: 104331358
+      nfiles: 7
+    - path: models/phi3_cot_v2_round_00/train_log.json
+      hash: md5
+      md5: 6215b8380140679c3ce060aab15a3829
+      size: 15769
