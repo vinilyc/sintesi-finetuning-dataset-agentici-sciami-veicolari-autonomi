@@ -122,24 +122,32 @@ decision JSON inside <decision>...</decision>.
 `parse_answer` (`src/dataset/formats.py`) è l'inversa del formato: la stessa funzione servirà a valutare le
 risposte del modello fine-tunato, confrontando manovra, velocità target e messaggi con il riferimento.
 
-## 5. Versione corrente del dataset (1.1.0)
+## 5. Versioni del dataset
 
-La versione 1.1.0 aggiunge a ogni record e a ogni prompt la memoria dell'agente (sezione `Memory:` del prompt,
-`BeliefState` nello schema): stato della policy, richieste inviate e risposte, messaggi propri della decisione
-precedente e messaggi ricevuti in precedenza ancora freschi. La simulazione è identica, quindi i conteggi non
-cambiano; i prompt sono più lunghi di circa il 17% (stima token p50 866, p95 1695). Il motivo è nella
-[documentazione del fine-tuning](../addestramento/fine_tuning.md#3-la-memoria-mancante-nei-prompt).
+La versione è in `configs/dataset.yaml`; ogni salto di versione nasce da un difetto trovato addestrando o
+valutando un modello.
+
+| Versione | Cambiamento | Perché |
+| --- | --- | --- |
+| 1.1.0 | memoria dell'agente nel prompt (`Memory:`, `BeliefState`) | lo stesso prompt portava a decisioni diverse ("aspetto da 9 s" contro "sono appena arrivato"): vedi [fine-tuning](../addestramento/fine_tuning.md#3-la-memoria-mancante-nei-prompt) |
+| 1.2.0 | tolta dal prompt la manovra precedente | le etichette consecutive la ripetono quasi sempre: il modello imparava a copiarla e in closed loop restava fermo sulla corsia di accelerazione (*causal confusion*) |
+| 1.3.0 | gap sicuro dei vicini di corsia nel prompt ("safe X m"), con la stessa `safe_gap()` delle policy | un modello da 0,5B sbagliava questo calcolo circa una volta su due |
+| 1.4.0–1.6.0 | protocollo di immissione 2.0 e 3.0 (beacon, leader virtuale, cerniera, veicolo fermo troppo vicino) | stalli fra veicoli in immissione e mainline |
+| 1.7.0 | il ragionamento mostra i conti sui valori percepiti, opzioni in ordine di priorità senza utilità, elenchi di al massimo 3 veicoli; domande di addestramento (`data/qa`) | il modello copiava etichette e priorità invece di calcolare ([phi3_v2.md](../addestramento/phi3_v2.md)) |
+
+Composizione della versione corrente (1.7.0). La simulazione è quella della 1.6.0; i conteggi dopo la riduzione
+della ridondanza cambiano di poco perché la firma delle sequenze ripetute include il testo della motivazione:
 
 | | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | Totale |
 | --- | --- | --- | --- | --- |
 | episodi | 100 | 100 | 100 | 300 |
-| decisioni grezze | 115 076 | 255 222 | 202 453 | 572 751 |
-| dopo riduzione della ridondanza | | | | 274 624 |
-| campioni train / val / test | | | | 41 016 / 35 675 / 30 499 |
+| decisioni grezze | 115 076 | 234 501 | 202 453 | 552 030 |
+| dopo riduzione della ridondanza | 55 242 | 131 617 | 104 975 | 291 834 |
+| campioni train / val / test | 6 941 / 7 164 / 5 813 | 11 866 / 16 169 / 11 901 | 18 023 / 13 896 / 14 949 | 36 830 / 37 229 / 32 663 |
 
-Ogni campione esiste in entrambi i formati. Generazione circa 8 minuti con 5 worker, build e validazione circa
-4 minuti ciascuna. Tutti i 38 controlli di qualità sono superati: dettagli e figure nel
-[report di qualità](../../reports/quality/report.md).
+Il train è bilanciato (al massimo 3000 campioni per scenario e manovra), per questo è più piccolo di
+validazione e test, che mantengono la distribuzione naturale. Ogni campione esiste in entrambi i formati.
+I controlli di qualità e le figure sono nel [report di qualità](../../reports/quality/report.md).
 
 ## 6. Correzioni emerse dalla generazione su larga scala
 

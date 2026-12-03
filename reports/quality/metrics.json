@@ -133,10 +133,13 @@
         },
         "critical_ttc_rate": 0.010791,
         "scenario_kpis_mean": {
+          "agents_teleported": 0.02,
+          "agents_unfinished": 3.25,
           "decel_amplification": 1.032,
           "emergency_delay_s": 5.313,
           "forced_stops_on_accel_lane": 0.25,
           "gap_error_rms_m": 4.255,
+          "join_failed": 0.01,
           "joined_at_s": 6.0,
           "leader_min_accel": -4.169,
           "mainline_mean_speed_ms": 26.815,
@@ -156,13 +159,13 @@
           "stopped_vehicle_time_s": 1.562,
           "tail_min_accel": -4.5,
           "throughput": 23.49,
-          "time_loss_s": 79.464
+          "time_loss_s": 257.637
         }
       },
       "diversity": {
-        "rationale_templates": 71,
-        "reasoning_templates": 28082,
-        "reasoning_template_ratio": 0.05087,
+        "rationale_templates": 53,
+        "reasoning_templates": 29021,
+        "reasoning_template_ratio": 0.052571,
         "edge_case_combinations": 61
       }
     },
@@ -276,6 +279,7 @@
           "scenario_kpis_mean": {
             "decel_amplification": 1.032,
             "gap_error_rms_m": 4.255,
+            "join_failed": 0.01,
             "joined_at_s": 6.0,
             "leader_min_accel": -4.169,
             "min_intra_platoon_gap_m": 14.299,
@@ -284,9 +288,9 @@
           }
         },
         "diversity": {
-          "rationale_templates": 19,
-          "reasoning_templates": 125,
-          "reasoning_template_ratio": 0.001086,
+          "rationale_templates": 20,
+          "reasoning_templates": 216,
+          "reasoning_template_ratio": 0.001877,
           "edge_case_combinations": 23
         }
       },
@@ -417,9 +421,9 @@
           }
         },
         "diversity": {
-          "rationale_templates": 24,
-          "reasoning_templates": 1331,
-          "reasoning_template_ratio": 0.005676,
+          "rationale_templates": 26,
+          "reasoning_templates": 1469,
+          "reasoning_template_ratio": 0.006264,
           "edge_case_combinations": 15
         }
       },
@@ -534,17 +538,20 @@
           },
           "critical_ttc_rate": 0.02939,
           "scenario_kpis_mean": {
+            "agents_teleported": 0.02,
+            "agents_unfinished": 3.25,
             "emergency_delay_s": 5.313,
             "mean_agent_delay_s": 8.964,
             "mean_delay_s": 8.621,
             "near_misses": 2.54,
-            "throughput": 23.49
+            "throughput": 23.49,
+            "time_loss_s": 435.811
           }
         },
         "diversity": {
-          "rationale_templates": 44,
-          "reasoning_templates": 26626,
-          "reasoning_template_ratio": 0.131517,
+          "rationale_templates": 26,
+          "reasoning_templates": 27336,
+          "reasoning_template_ratio": 0.135024,
           "edge_case_combinations": 23
         }
       }
@@ -555,15 +562,15 @@
     "format": "cot",
     "splits": {
       "train": {
-        "n_samples": 36829,
+        "n_samples": 36830,
         "n_episodes": 233,
         "samples_per_scenario": {
-          "adaptive_convoy": 6940,
+          "adaptive_convoy": 6941,
           "lane_merge": 11866,
           "unsignalized_intersection": 18023
         },
         "maneuver_distribution": {
-          "accelerate": 6250,
+          "accelerate": 6251,
           "change_lane_left": 1241,
           "change_lane_right": 21,
           "decelerate": 6603,
@@ -578,13 +585,13 @@
         "maneuver_entropy": 0.8458,
         "imbalance_ratio": 428.57,
         "scenario_maneuver_entropy": {
-          "adaptive_convoy": 0.6245,
+          "adaptive_convoy": 0.6247,
           "lane_merge": 0.8361,
           "unsignalized_intersection": 0.9246
         },
         "per_scenario_maneuvers": {
           "adaptive_convoy": {
-            "accelerate": 250,
+            "accelerate": 251,
             "change_lane_right": 21,
             "decelerate": 603,
             "follow": 3000,
@@ -611,41 +618,41 @@
           }
         },
         "risk_distribution": {
-          "critical": 1124,
-          "high": 5147,
-          "low": 1974,
-          "medium": 5932,
-          "none": 22652
+          "critical": 1104,
+          "high": 5140,
+          "low": 1958,
+          "medium": 5986,
+          "none": 22642
         },
         "duplicate_prompt_rate": 0.0
       },
       "val": {
-        "n_samples": 37258,
+        "n_samples": 37229,
         "n_episodes": 36,
         "samples_per_scenario": {
           "adaptive_convoy": 7164,
-          "lane_merge": 16157,
-          "unsignalized_intersection": 13937
+          "lane_merge": 16169,
+          "unsignalized_intersection": 13896
         },
         "maneuver_distribution": {
-          "accelerate": 4124,
+          "accelerate": 4139,
           "change_lane_left": 199,
           "change_lane_right": 5,
-          "decelerate": 4368,
+          "decelerate": 4371,
           "emergency_brake": 11,
           "follow": 6470,
           "maintain_speed": 15539,
           "open_gap": 231,
           "proceed": 1876,
-          "stop": 3356,
-          "yield": 1079
+          "stop": 3317,
+          "yield": 1071
         },
-        "maneuver_entropy": 0.7075,
+        "maneuver_entropy": 0.7072,
         "imbalance_ratio": 3107.8,
         "scenario_maneuver_entropy": {
           "adaptive_convoy": 0.218,
-          "lane_merge": 0.5779,
-          "unsignalized_intersection": 0.837
+          "lane_merge": 0.5782,
+          "unsignalized_intersection": 0.8372
         },
         "per_scenario_maneuvers": {
           "adaptive_convoy": {
@@ -657,59 +664,59 @@
             "open_gap": 4
           },
           "lane_merge": {
-            "accelerate": 2758,
+            "accelerate": 2767,
             "change_lane_left": 199,
-            "decelerate": 2945,
+            "decelerate": 2948,
             "maintain_speed": 9996,
             "open_gap": 227,
             "stop": 32
           },
           "unsignalized_intersection": {
-            "accelerate": 1322,
+            "accelerate": 1328,
             "decelerate": 1308,
             "emergency_brake": 11,
             "maintain_speed": 5017,
             "proceed": 1876,
-            "stop": 3324,
-            "yield": 1079
+            "stop": 3285,
+            "yield": 1071
           }
         },
         "risk_distribution": {
           "critical": 825,
           "high": 2641,
           "low": 1728,
-          "medium": 4565,
-          "none": 27499
+          "medium": 4520,
+          "none": 27515
         },
         "duplicate_prompt_rate": 0.0
       },
       "test": {
-        "n_samples": 32886,
+        "n_samples": 32663,
         "n_episodes": 31,
         "samples_per_scenario": {
           "adaptive_convoy": 5813,
-          "lane_merge": 11889,
-          "unsignalized_intersection": 15184
+          "lane_merge": 11901,
+          "unsignalized_intersection": 14949
         },
         "maneuver_distribution": {
-          "accelerate": 3405,
+          "accelerate": 3413,
           "change_lane_left": 137,
           "change_lane_right": 2,
-          "decelerate": 3738,
+          "decelerate": 3743,
           "emergency_brake": 2,
           "follow": 5278,
           "maintain_speed": 12770,
           "open_gap": 133,
           "proceed": 1799,
-          "stop": 4519,
-          "yield": 1103
+          "stop": 4305,
+          "yield": 1081
         },
-        "maneuver_entropy": 0.7235,
+        "maneuver_entropy": 0.7223,
         "imbalance_ratio": 6385.0,
         "scenario_maneuver_entropy": {
           "adaptive_convoy": 0.2056,
-          "lane_merge": 0.5797,
-          "unsignalized_intersection": 0.8259
+          "lane_merge": 0.5801,
+          "unsignalized_intersection": 0.8279
         },
         "per_scenario_maneuvers": {
           "adaptive_convoy": {
@@ -721,29 +728,29 @@
             "open_gap": 17
           },
           "lane_merge": {
-            "accelerate": 2044,
+            "accelerate": 2051,
             "change_lane_left": 137,
-            "decelerate": 2252,
+            "decelerate": 2257,
             "maintain_speed": 7287,
             "open_gap": 116,
             "stop": 53
           },
           "unsignalized_intersection": {
-            "accelerate": 1330,
+            "accelerate": 1331,
             "decelerate": 1441,
             "emergency_brake": 2,
             "maintain_speed": 5043,
             "proceed": 1799,
-            "stop": 4466,
-            "yield": 1103
+            "stop": 4252,
+            "yield": 1081
           }
         },
         "risk_distribution": {
           "critical": 730,
           "high": 2499,
           "low": 1628,
-          "medium": 4779,
-          "none": 23250
+          "medium": 4544,
+          "none": 23262
         },
         "duplicate_prompt_rate": 0.0
       }
@@ -752,14 +759,14 @@
     "train_test_prompt_overlap": 0.0,
     "answer_parse_rate": 1.0,
     "sample_tokens_estimate": {
-      "p50": 871.5,
-      "p95": 1691.5,
-      "p100": 3097.0
+      "p50": 912.0,
+      "p95": 1745.737,
+      "p100": 3232.5
     },
     "diversity": {
-      "distinct_1": 0.005963,
-      "distinct_2": 0.020974,
-      "answer_templates": 4538,
+      "distinct_1": 0.004974,
+      "distinct_2": 0.020617,
+      "answer_templates": 4729,
       "sample_size": 20000
     }
   },

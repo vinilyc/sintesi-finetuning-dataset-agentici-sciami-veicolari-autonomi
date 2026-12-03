@@ -10,12 +10,12 @@ stages:
       nfiles: 3
     - path: scripts/generate_dataset.py
       hash: md5
-      md5: d81e6bceca2eb9bf562e912d61529835
-      size: 1698
+      md5: 717e2c9cc9652c59238c82a28d7be43c
+      size: 1742
     - path: src/agents
       hash: md5
-      md5: 5f4d77bbfa390498f601650d80261d32.dir
-      size: 224148
+      md5: da417a91227abc2dc2aa9ab19a3ea1a8.dir
+      size: 231703
       nfiles: 18
     - path: src/dataset/generation.py
       hash: md5
@@ -23,8 +23,8 @@ stages:
       size: 6552
     - path: src/simulation
       hash: md5
-      md5: 31e6e7d59f4761e5ddd0ac82172e0ee0.dir
-      size: 247681
+      md5: fc9720f3ab39b85bd306fa06fcf5b296.dir
+      size: 249640
       nfiles: 29
     params:
       configs/dataset.yaml:
@@ -48,37 +48,37 @@ stages:
     outs:
     - path: data/raw
       hash: md5
-      md5: 3b5fa31c4ef76aeda06923f1a6e2af49.dir
-      size: 2214676643
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
       nfiles: 2501
   build:
     cmd: python scripts/build_dataset.py
     deps:
     - path: data/raw
       hash: md5
-      md5: 3b5fa31c4ef76aeda06923f1a6e2af49.dir
-      size: 2214676643
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
       nfiles: 2501
     - path: scripts/build_dataset.py
       hash: md5
-      md5: ba9463317b99c9671e8fb4b8fcb29a0c
-      size: 1378
+      md5: f79dfcf0c01fe34319004c73d8438b4f
+      size: 1419
     - path: src/dataset/build.py
       hash: md5
-      md5: 499a615c9ad417f6728089f3d7f2b5ea
-      size: 4907
+      md5: 1f02d425b1cc10b2da3ed2c8c48bbb4e
+      size: 5024
     - path: src/dataset/curation.py
       hash: md5
-      md5: a10af2bbb7938e80083ebeb14f1064af
-      size: 4598
+      md5: 8a20833679ac2839edc1605a6638497c
+      size: 4716
     - path: src/dataset/formats.py
       hash: md5
       md5: e5ec56fbb5af0ec93a106fefcfc0d1c2
       size: 14248
     - path: src/dataset/io.py
       hash: md5
-      md5: feac82d77c018f98a6d52f0767cc504a
-      size: 2268
+      md5: 2a274a9917d651c04e69e6ba3cecc451
+      size: 2336
     params:
       configs/dataset.yaml:
         build:
@@ -100,8 +100,8 @@ stages:
     outs:
     - path: data/processed
       hash: md5
-      md5: f7125e5e42b8314826cfdd1bdf62a423.dir
-      size: 875847118
+      md5: 6c71f8814053d6ba28e83f07fd4c864f.dir
+      size: 891315980
       nfiles: 7
     - path: data/splits
       hash: md5
@@ -113,22 +113,22 @@ stages:
     deps:
     - path: configs/quality.yaml
       hash: md5
-      md5: 75cf6061e691237fc2de248429c984ab
-      size: 2505
+      md5: c2ae6f347e1eff3a1f10a89964cb8ad1
+      size: 2495
     - path: data/processed
       hash: md5
-      md5: f7125e5e42b8314826cfdd1bdf62a423.dir
-      size: 875847118
+      md5: 6c71f8814053d6ba28e83f07fd4c864f.dir
+      size: 891315980
       nfiles: 7
     - path: data/raw
       hash: md5
-      md5: 3b5fa31c4ef76aeda06923f1a6e2af49.dir
-      size: 2214676643
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
       nfiles: 2501
     - path: scripts/validate_dataset.py
       hash: md5
-      md5: f146fae9ab3d0095df1dd45d8f8fb9fd
-      size: 4034
+      md5: c1d1afc636a6bce7377b2e412e8c9986
+      size: 4116
     - path: src/dataset/quality.py
       hash: md5
       md5: f989ffe435865d16f8c65fbd78ca4568
@@ -140,8 +140,8 @@ stages:
     outs:
     - path: reports/quality/checks.json
       hash: md5
-      md5: 5cc324aa70903e98994db6bd927c628e
-      size: 5283
+      md5: 943057e70983772be2b936f2d793c9f1
+      size: 5285
     - path: reports/quality/figures
       hash: md5
       md5: 3050e4c877b952d0864516220060740a.dir
@@ -149,12 +149,12 @@ stages:
       nfiles: 5
     - path: reports/quality/metrics.json
       hash: md5
-      md5: efaaf1947fc1d2895c2e1cc841f2f4bb
-      size: 23873
+      md5: 6da928c4cc1787a947598bc9c5e3e07d
+      size: 24137
     - path: reports/quality/report.md
       hash: md5
-      md5: 2cea19ed90db5c0ede684225fe95d07f
-      size: 8805
+      md5: 5c0d24a994d8f57a24f28abbf73d5101
+      size: 8890
   train:
     cmd: python scripts/train_sft.py
     deps:
@@ -299,3 +299,151 @@ stages:
       md5: 845fe345e47f1961ffbb20af1c7a2061.dir
       size: 917291270
       nfiles: 702
+  qa:
+    cmd: python scripts/build_qa.py
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
+      nfiles: 2501
+    - path: data/splits
+      hash: md5
+      md5: 1c0c95b5672a15bffc932dbca3a39f5a.dir
+      size: 66767
+      nfiles: 1
+    - path: scripts/build_qa.py
+      hash: md5
+      md5: 11e952405ac2f047600dc1ac7061004e
+      size: 3574
+    - path: src/benchmark/questions.py
+      hash: md5
+      md5: 6a700f9ed876cbb7ed09f3528d724999
+      size: 20476
+    - path: src/dataset/formats.py
+      hash: md5
+      md5: e5ec56fbb5af0ec93a106fefcfc0d1c2
+      size: 14248
+    - path: src/dataset/qa.py
+      hash: md5
+      md5: fb36627bc45411a0ba769ce4f67e5ee7
+      size: 31542
+    params:
+      configs/dataset.yaml:
+        qa:
+          out: data/qa
+          seed: 7
+          per_type: 1000
+          counterfactual_share: 0.3
+          max_per_agent: 2
+          tokenizer: microsoft/Phi-3-mini-4k-instruct
+          max_prompt_tokens: 3072
+    outs:
+    - path: data/qa
+      hash: md5
+      md5: f10665b3a654a27de4418eb09b481ba0.dir
+      size: 17867648
+      nfiles: 3
+  qa2:
+    cmd: python scripts/build_qa.py --section qa2
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
+      nfiles: 2501
+    - path: data/splits
+      hash: md5
+      md5: 1c0c95b5672a15bffc932dbca3a39f5a.dir
+      size: 66767
+      nfiles: 1
+    - path: scripts/build_qa.py
+      hash: md5
+      md5: 11e952405ac2f047600dc1ac7061004e
+      size: 3574
+    - path: src/benchmark/questions.py
+      hash: md5
+      md5: 6a700f9ed876cbb7ed09f3528d724999
+      size: 20476
+    - path: src/dataset/formats.py
+      hash: md5
+      md5: e5ec56fbb5af0ec93a106fefcfc0d1c2
+      size: 14248
+    - path: src/dataset/qa.py
+      hash: md5
+      md5: fb36627bc45411a0ba769ce4f67e5ee7
+      size: 31542
+    params:
+      configs/dataset.yaml:
+        qa2:
+          version: 2.0.0
+          out: data/qa2
+          types:
+          - S1
+          - S3
+          - T1
+          - T2
+          - P1
+          - P2
+          - P3
+          - P4
+          - P5
+          - P6
+          - P7
+          restate: true
+          seed: 7
+          per_type: 1000
+          per_primitive: 600
+          counterfactual_share: 0.3
+          max_per_agent: 2
+          tokenizer: microsoft/Phi-3-mini-4k-instruct
+          max_prompt_tokens: 3072
+    outs:
+    - path: data/qa2
+      hash: md5
+      md5: f452f45ac9b8958aa3ca1585e07f11da.dir
+      size: 34296192
+      nfiles: 3
+  benchmark:
+    cmd: python scripts/build_benchmark.py
+    deps:
+    - path: data/raw
+      hash: md5
+      md5: bcb217de0b1b2e714c4ba943d083dd2b.dir
+      size: 2342685316
+      nfiles: 2501
+    - path: data/splits
+      hash: md5
+      md5: 1c0c95b5672a15bffc932dbca3a39f5a.dir
+      size: 66767
+      nfiles: 1
+    - path: scripts/build_benchmark.py
+      hash: md5
+      md5: aa92a4c89b9f80105a5b9e8db427b681
+      size: 2399
+    - path: src/benchmark/questions.py
+      hash: md5
+      md5: 6a700f9ed876cbb7ed09f3528d724999
+      size: 20476
+    - path: src/dataset/formats.py
+      hash: md5
+      md5: e5ec56fbb5af0ec93a106fefcfc0d1c2
+      size: 14248
+    params:
+      configs/benchmark.yaml:
+        domain:
+          raw: data/raw
+          splits: data/splits/episodes.json
+          out: data/benchmarks/domain
+          seed: 42
+          per_type: 150
+          horizon: 3.0
+          max_per_agent: 2
+          tokenizer: microsoft/Phi-3-mini-4k-instruct
+          max_prompt_tokens: 3072
+    outs:
+    - path: data/benchmarks/domain
+      hash: md5
+      md5: 3d18cc2a78b5830ff5118805efc6ddc4.dir
+      size: 4913822
+      nfiles: 2

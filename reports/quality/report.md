@@ -8,9 +8,9 @@
 
 | scenario | episodi | decisioni grezze | dopo riduzione ridondanza | train | val | test |
 | --- | --- | --- | --- | --- | --- | --- |
-| Convoglio adattivo | 100 | 115,076 | 55,241 | 6,940 | 7,164 | 5,813 |
-| Fusione di corsie | 100 | 234,501 | 131,532 | 11,866 | 16,157 | 11,889 |
-| Incrocio senza semaforo | 100 | 202,453 | 105,571 | 18,023 | 13,937 | 15,184 |
+| Convoglio adattivo | 100 | 115,076 | 55,242 | 6,941 | 7,164 | 5,813 |
+| Fusione di corsie | 100 | 234,501 | 131,617 | 11,866 | 16,169 | 11,901 |
+| Incrocio senza semaforo | 100 | 202,453 | 104,975 | 18,023 | 13,896 | 14,949 |
 
 Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test': 0.1} (seed 42); bilanciamento del train a 3000 campioni per (scenario, manovra).
 
@@ -46,7 +46,7 @@ Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test'
 | `raw.overall.realism.negative_lane_gaps` | 0 | max 0 | ok |
 | `raw.overall.realism.unsafe_headway_rate` | 0.0007 | max 0.02 | ok |
 | `processed.splits.train.maneuver_entropy` | 0.8458 | min 0.6 | ok |
-| `processed.splits.train.scenario_maneuver_entropy.adaptive_convoy` | 0.6245 | min 0.5 | ok |
+| `processed.splits.train.scenario_maneuver_entropy.adaptive_convoy` | 0.6247 | min 0.5 | ok |
 | `processed.splits.train.scenario_maneuver_entropy.lane_merge` | 0.8361 | min 0.5 | ok |
 | `processed.splits.train.scenario_maneuver_entropy.unsignalized_intersection` | 0.9246 | min 0.5 | ok |
 | `processed.leakage_episodes` | 0 | max 0 | ok |
@@ -55,7 +55,7 @@ Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test'
 | `processed_by_format.instruct.answer_parse_rate` | 1 | min 1.0 | ok |
 | `processed_by_format.cot.answer_parse_rate` | 1 | min 1.0 | ok |
 | `processed.splits.train.duplicate_prompt_rate` | 0 | max 0.001 | ok |
-| `processed.sample_tokens_estimate.p95` | 1,692 | max 2048 | ok |
+| `processed.sample_tokens_estimate.p95` | 1,746 | max 2048 | ok |
 
 ## 3. Completezza
 
@@ -105,9 +105,9 @@ L'accordo decisione-esito confronta la manovra decisa con quanto osservato dopo 
 
 | split | campioni | episodi | entropia manovre | imbalance ratio | prompt duplicati |
 | --- | --- | --- | --- | --- | --- |
-| train | 36,829 | 233 | 0.8458 | 428.57 | 0 |
-| val | 37,258 | 36 | 0.7075 | 3,108 | 0 |
-| test | 32,886 | 31 | 0.7235 | 6,385 | 0 |
+| train | 36,830 | 233 | 0.8458 | 428.57 | 0 |
+| val | 37,229 | 36 | 0.7072 | 3,108 | 0 |
+| test | 32,663 | 31 | 0.7223 | 6,385 | 0 |
 
 L'entropia è normalizzata sulle classi osservate (1 = perfettamente bilanciato); l'imbalance ratio è il rapporto tra la classe più e meno frequente.
 
@@ -128,9 +128,9 @@ L'entropia è normalizzata sulle classi osservate (1 = perfettamente bilanciato)
 
 | scenario | headway p5 / p50 / p95 (s) | TTC minimo p5 / p50 (s) | KPI di scenario (media) |
 | --- | --- | --- | --- |
-| Convoglio adattivo | 0.658 / 0.682 / 1.395 | 13.67 / 59.855 | decel_amplification=1.032, gap_error_rms_m=4.255, joined_at_s=6, leader_min_accel=-4.169, min_intra_platoon_gap_m=14.299, platoon_size=4.51, tail_min_accel=-4.5 |
+| Convoglio adattivo | 0.658 / 0.682 / 1.395 | 13.67 / 59.855 | decel_amplification=1.032, gap_error_rms_m=4.255, join_failed=0.01, joined_at_s=6, leader_min_accel=-4.169, min_intra_platoon_gap_m=14.299, platoon_size=4.51, tail_min_accel=-4.5 |
 | Fusione di corsie | 0.885 / 1.529 / 2.656 | 13.65 / 31.7 | forced_stops_on_accel_lane=0.25, mainline_mean_speed_ms=26.815, mean_merge_position_m=25.316, mean_speed_ms=25.907, merge_completion_rate=1, merge_success_rate=1, merges_completed=11.43, merges_failed=0, merges_pending=0, ramp_vehicles=11.43, stopped_vehicle_time_s=1.562, time_loss_s=79.464 |
-| Incrocio senza semaforo | 1.324 / 2.491 / 4.695 | 1.31 / 5.53 | emergency_delay_s=5.313, mean_agent_delay_s=8.964, mean_delay_s=8.621, near_misses=2.54, throughput=23.49 |
+| Incrocio senza semaforo | 1.324 / 2.491 / 4.695 | 1.31 / 5.53 | agents_teleported=0.02, agents_unfinished=3.25, emergency_delay_s=5.313, mean_agent_delay_s=8.964, mean_delay_s=8.621, near_misses=2.54, throughput=23.49, time_loss_s=435.811 |
 
 ![Distribuzione del time headway](figures/headway.png)
 
@@ -138,12 +138,12 @@ L'entropia è normalizzata sulle classi osservate (1 = perfettamente bilanciato)
 
 | metrica | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | totale |
 | --- | --- | --- | --- | --- |
-| `rationale_templates` | 19 | 24 | 44 | 71 |
-| `reasoning_templates` | 125 | 1,331 | 26,626 | 28,082 |
-| `reasoning_template_ratio` | 0.0011 | 0.0057 | 0.1315 | 0.0509 |
+| `rationale_templates` | 20 | 26 | 26 | 53 |
+| `reasoning_templates` | 216 | 1,469 | 27,336 | 29,021 |
+| `reasoning_template_ratio` | 0.0019 | 0.0063 | 0.135 | 0.0526 |
 | `edge_case_combinations` | 23 | 15 | 23 | 61 |
 
-Sul train (cot, campione di 20,000 risposte): distinct-1 0.006, distinct-2 0.021, 4,538 template di risposta distinti (numeri e identificativi mascherati).
+Sul train (cot, campione di 20,000 risposte): distinct-1 0.005, distinct-2 0.0206, 4,729 template di risposta distinti (numeri e identificativi mascherati).
 
 ## 8. Formato e separazione degli split
 
@@ -152,4 +152,4 @@ Sul train (cot, campione di 20,000 risposte): distinct-1 0.006, distinct-2 0.021
 | episodi condivisi tra split | 0 |
 | prompt del test presenti nel train | 0 |
 | risposte riconvertibili nella decisione | 1 |
-| token stimati per campione p50 / p95 / max | 871.5 / 1,692 / 3,097 |
+| token stimati per campione p50 / p95 / max | 912 / 1,746 / 3,232 |

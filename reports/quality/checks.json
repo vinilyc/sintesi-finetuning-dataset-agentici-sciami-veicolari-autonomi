@@ -169,7 +169,7 @@
   },
   {
     "metric": "processed.splits.train.scenario_maneuver_entropy.adaptive_convoy",
-    "value": 0.6245,
+    "value": 0.6247,
     "min": 0.5,
     "passed": true
   },
@@ -223,7 +223,7 @@
   },
   {
     "metric": "processed.sample_tokens_estimate.p95",
-    "value": 1691.5,
+    "value": 1745.737,
     "max": 2048,
     "passed": true
   }
