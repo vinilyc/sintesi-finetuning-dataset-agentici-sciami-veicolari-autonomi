@@ -1,23 +1,21 @@
 # Architettura del codice: diagrammi UML
 
-Sei viste dello stesso codice, ricavate dagli `import` effettivi dei moduli (`src/`, `scripts/`) e da `dvc.yaml`.
+Cinque viste dello stesso codice, ricavate dagli `import` effettivi dei moduli (`src/`, `scripts/`) e da `dvc.yaml`.
 
-Le prime tre sono i diagrammi richiesti dalla proposta (componenti, sequenze, casi d'uso), in notazione UML
-standard con [PlantUML](https://plantuml.com/). I sorgenti sono in [plantuml/](plantuml/) e gli SVG accanto a
-questo file.
+Le prime due sono i diagrammi richiesti dalla proposta (componenti e sequenze), in notazione UML standard con
+[PlantUML](https://plantuml.com/). I sorgenti sono in [plantuml/](plantuml/) e gli SVG accanto a questo file.
 
-1. **Casi d'uso**: chi usa il sistema e per fare cosa;
-2. **Componenti**: i cinque blocchi del sistema, i dati che si passano e i programmi esterni;
-3. **Sequenze**: un passo di simulazione con le regole esperte, la decisione presa dal modello,
+1. **Componenti**: i cinque blocchi del sistema, i dati che si passano e i programmi esterni;
+2. **Sequenze**: un passo di simulazione con le regole esperte, la decisione presa dal modello,
    l'addestramento con la valutazione.
 
-Queste tre viste restano volutamente ad alto livello, per spiegare il sistema. Le altre tre, in
+Queste due viste restano volutamente ad alto livello, per spiegare il sistema. Le altre tre, in
 [Mermaid](https://mermaid.js.org/) (GitHub le disegna direttamente), scendono nella struttura interna del
 codice:
 
-4. **Pipeline**: stage DVC, script, configurazioni e artefatti;
-5. **Dipendenze tra i moduli**: package, poi i moduli strato per strato (chi importa chi);
-6. **Gerarchie e interfacce** (diagramma delle classi): le classi astratte e i protocolli che rendono
+3. **Pipeline**: stage DVC, script, configurazioni e artefatti;
+4. **Dipendenze tra i moduli**: package, poi i moduli strato per strato (chi importa chi);
+5. **Gerarchie e interfacce** (diagramma delle classi): le classi astratte e i protocolli che rendono
    intercambiabili policy, scenari e controller.
 
 Rigenerare gli SVG dei diagrammi PlantUML (Java 17 e il jar di PlantUML, non incluso nel repository):
@@ -26,26 +24,7 @@ Rigenerare gli SVG dei diagrammi PlantUML (Java 17 e il jar di PlantUML, non inc
 java -jar plantuml.jar -tsvg -charset UTF-8 -o .. docs/uml/plantuml/*.puml
 ```
 
-## 1. Casi d'uso
-
-- **Studente**: genera il dataset, ne controlla la qualità, addestra e valuta il modello.
-- **Docente**: legge il report di qualità e guarda la demo con gli agenti guidati dal modello.
-- **GitHub Actions**: esegue i test a ogni modifica del codice.
-- **SUMO**: il simulatore di traffico, un sistema esterno.
-
-**«include»** significa che un caso d'uso contiene sempre l'altro. Generare il dataset, valutare il modello e
-vedere la demo richiedono tutti di simulare il traffico.
-
-| Caso d'uso | Come si esegue |
-|---|---|
-| Generare il dataset | `dvc repro build` (`generate_dataset.py`, `build_dataset.py`) |
-| Controllare la qualità | `dvc repro validate` → `reports/quality/report.md` |
-| Addestrare il modello | `train_sft.py --config configs/training_phi3_v3.yaml` |
-| Valutare il modello | `eval_benchmark.py`, `compare_benchmark.py`, `final_eval.py` |
-| Vedere la demo | `run_learned.py <scenario> --gui` oppure `--carla` |
-| Eseguire i test | `.github/workflows/ci.yml` |
-
-## 2. Componenti
+## 1. Componenti
 
 ![Diagramma dei componenti](componenti.svg)
 
@@ -63,9 +42,9 @@ Cinque blocchi, uno per package di `src/`.
 (`DecisionController`). Non sa se a rispondere sono le regole esperte o il modello. Per questo lo stesso codice
 serve sia a generare il dataset sia a valutare il modello.
 
-## 3. Sequenze
+## 2. Sequenze
 
-### 3.1 Un passo di simulazione con le regole esperte
+### 2.1 Un passo di simulazione con le regole esperte
 
 ![Sequenza di un passo con le regole esperte](sequenza_passo_esperto.svg)
 
@@ -77,7 +56,7 @@ Ogni 0,5 s di simulazione:
 In questo modo nessun agente vede in anticipo la scelta di un altro. Ogni decisione diventa una traccia del
 dataset, con la forma percezione → ragionamento → azione.
 
-### 3.2 La decisione presa dal modello
+### 2.2 La decisione presa dal modello
 
 ![Sequenza della decisione del modello](sequenza_decisione_modello.svg)
 
@@ -86,7 +65,7 @@ si legge, o porterebbe a una situazione pericolosa, si esegue l'azione della reg
 contato nei risultati. Il modello quindi non può causare incidenti per un errore di formato. Questa parte
 copre l'obiettivo O6 (un agente che usa il modello per decidere in simulazione).
 
-### 3.3 Addestramento e valutazione
+### 2.3 Addestramento e valutazione
 
 ![Sequenza di addestramento e valutazione](sequenza_addestramento_valutazione.svg)
 
@@ -99,7 +78,7 @@ Avviene sul server GPU e riparte dall'ultimo checkpoint se si interrompe.
 
 Questa parte copre l'obiettivo O5.
 
-## 4. Pipeline: stage DVC, script e configurazioni
+## 3. Pipeline: stage DVC, script e configurazioni
 
 ```mermaid
 flowchart LR
@@ -163,7 +142,7 @@ Il fine-tuning di Phi-3 gira sul server GPU. L'adapter si riporta sul PC e si re
 Il round 0 di Phi-3 e gli stage del Qwen sono **congelati** (`frozen`): sono stati addestrati su versioni
 precedenti del dataset, e `dvc repro` non li riesegue. I loro output restano versionati.
 
-## 5. Dipendenze tra i moduli
+## 4. Dipendenze tra i moduli
 
 Una freccia tratteggiata `A ..> B` significa "A importa B"; una freccia con triangolo indica una classe del
 modulo che eredita da una classe dell'altro. Per leggibilità le dipendenze sono divise in viste e sono omesse
@@ -172,7 +151,7 @@ le frecce verso i due moduli usati quasi ovunque:
 - `src/agents/schema.py`, il modello dei dati (percezione, messaggi V2V, ragionamento, `DecisionStep`);
 - `src/utils/config.py`, percorsi del progetto e setup di SUMO/CARLA, importato da tutti gli script.
 
-### 5.1 Package
+### 4.1 Package
 
 ```mermaid
 flowchart TB
@@ -200,7 +179,7 @@ Fra i package `dataset` e `benchmark` le dipendenze vanno nelle due direzioni, m
 - `benchmark/questions.py` → `dataset/formats.py`, `dataset/io.py`.
 
 
-### 5.2 Agenti e simulazione
+### 4.2 Agenti e simulazione
 
 ```mermaid
 classDiagram
@@ -319,9 +298,9 @@ classDiagram
 
 Ogni scenario (`simulation/scenarios/*.py`) costruisce la rete con `netgen` e crea gli agenti con la policy esperta corrispondente; `runner` fa avanzare SUMO, passa a ogni agente la percezione (`sensors`) e i messaggi (`v2v`) e raccoglie le metriche. `Episode` esegue l'episodio un passo alla volta, con `checkpoint()` e `fork()` per i rami controfattuali. `ports` dà a ogni processo che avvia SUMO in parallelo un insieme di porte TraCI disgiunto da quello degli altri.
 
-### 5.3 Dataset, benchmark e training
+### 4.3 Dataset, benchmark e training
 
-I moduli nel gruppo `uso` sono quelli della vista 5.2 usati da questi package.
+I moduli nel gruppo `uso` sono quelli della vista 4.2 usati da questi package.
 
 ```mermaid
 classDiagram
@@ -499,7 +478,7 @@ classDiagram
 
 `formats` è il punto d'incontro fra le fasi: lo stesso testo del prompt serve a costruire il dataset, ad addestrare il modello, a interrogarlo in closed loop e a porre le domande del benchmark, e per calcolare la distanza di sicurezza mostrata nel prompt usa la stessa `safe_gap()` delle policy esperte.
 
-### 5.4 Script
+### 4.4 Script
 
 | Script | Stage DVC | Moduli usati |
 | --- | --- | --- |
@@ -519,7 +498,7 @@ classDiagram
 | `run_learned.py` | — | `simulation/runner`, `scenarios`, `cosim`; `training/config`, `controller`, `inference`, `service`, `evaluation`, `loop`, `sft` |
 | `export_schema.py` | — | `agents/schema` |
 
-## 6. Gerarchie e interfacce
+## 5. Gerarchie e interfacce
 
 ```mermaid
 classDiagram
