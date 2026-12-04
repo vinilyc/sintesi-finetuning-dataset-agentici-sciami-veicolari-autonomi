@@ -255,6 +255,32 @@ asincrona e rimuove i suoi attori.
 L'episodio co-simulato produce le stesse decisioni e metriche di quello senza CARLA (verificato sulla demo della
 fusione: 3104 decisioni, stessi KPI).
 
+### Replay di un episodio registrato
+
+Con Phi-3 ogni decisione richiede alcuni secondi, quindi un episodio guidato dal modello in diretta in CARLA scorre
+al rallentatore. `scripts/replay_episode.py` (`src/training/replay.py`) rigioca invece un episodio già registrato
+(rollout del ciclo chiuso o demo), senza modello e senza GPU, alla velocità scelta (`--speed 1` tempo reale,
+`0.5` rallentato, `0` il più veloce possibile), in sumo-gui (`--gui`) o in CARLA (`--carla`):
+
+```
+python scripts/replay_episode.py runs/phi3_closed_loop_lane_merge/phi3_cot_r0/rollouts/lane_merge/lane_merge_seed20000 --carla
+```
+
+1. lo scenario è ricostruito da `metadata.json` (configurazione, seed e variante; i casi limite registrati sono
+   forzati, e poiché le estrazioni casuali avvengono comunque la variante risulta identica, controllata);
+2. `ReplayController` (`src/training/controller.py`) riesegue a ogni decisione quello che fu eseguito, letto da
+   `learner.jsonl`: la risposta del modello (stessi messaggi V2V, stessi id) oppure l'azione esperta quando la
+   risposta non era valida o lo scudo era intervenuto. Un episodio degli esperti (senza `learner.jsonl`) è
+   rigiocato dagli esperti stessi;
+3. SUMO e le policy esperte sono deterministici, quindi l'episodio è lo stesso: a fine replay `compare` controlla
+   che decisioni, percezioni, azioni, esiti e metriche coincidano riga per riga con la registrazione (il testo del
+   ragionamento esperto è confrontato a parte, perché cambia con i template del dataset 1.7.0). Se una decisione non
+   corrisponde più (codice o SUMO cambiati) il replay si ferma con `ReplayDivergence`.
+
+Verificato sugli episodi di Phi-3 r0 (fusione seed 20000: 752 decisioni, 33 min con il modello, 1,6 s in replay;
+incrocio seed 20000-20004, incluse le due collisioni) e degli esperti: tutti identici. L'uscita va in `runs/replay`
+(`--out`), mai sopra la registrazione.
+
 ## 8. Limiti
 
 - Il ciclo DAgger da solo insegna a imitare le policy esperte. La rietichettatura controfattuale permette di
