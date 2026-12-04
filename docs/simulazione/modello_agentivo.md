@@ -172,7 +172,7 @@ L'esito di ogni decisione (velocità, cambio di corsia, collisione) si registra 
 
 ![Sequenza di un passo di decisione con le policy esperte](../uml/sequenza_passo_esperto.svg)
 
-I diagrammi dei componenti e dei casi d'uso, e la sequenza della decisione presa dal modello, sono in
+Il diagramma dei componenti e la sequenza della decisione presa dal modello sono in
 [architettura.md](../uml/architettura.md).
 
 ## 8. Scelte progettuali e limiti

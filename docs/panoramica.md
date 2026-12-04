@@ -87,7 +87,7 @@ Codice: `src/simulation/scenarios/`, `configs/scenarios/`. Documento: [scenari.m
 |---|---|---|
 | **Fusione di corsie** (rampa → autostrada) | richieste di gap, regola a cerniera, veicoli che aprono spazio | traffico denso, veicoli non cooperativi, perdita di comunicazioni, veicolo lento, corsia di accelerazione corta |
 | **Incrocio senza semaforo** | claim di attraversamento con priorità calcolata da ognuno: impegnato > emergenza > attesa > 5 s > ETA minore > precedenza a destra | arrivo simultaneo, mezzo di emergenza, veicoli non connessi, perdita di comunicazioni, occlusione, traffico intenso |
-| **Convoglio adattivo** (plotone in autostrada) | legge CACC: a = k_g(g − g*) + k_v(v_pred − v) + a_pred | frenata brusca del leader, cut-in, degrado V2V, richiesta di aggancio, limite di velocità |
+| **Convoglio adattivo** (plotone in autostrada) | legge CACC: $a = k_g (g - g^{\ast}) + k_v (v_{\text{pred}} - v) + a_{\text{pred}}$ | frenata brusca del leader, cut-in, degrado V2V, richiesta di aggancio, limite di velocità |
 
 **Perché tre scenari così diversi.** Coprono i tre tipi di cooperazione: negoziare uno spazio (fusione),
 negoziare un ordine (incrocio), mantenere una formazione (convoglio). Ognuno ha regole di precedenza e messaggi
@@ -190,15 +190,28 @@ Codice: `src/training/sft.py`, `src/training/config.py`, `configs/training_phi3*
 - Phi-3-mini (3,8B) è il più piccolo dei tre: entra in 4 bit negli 8 GB della RTX 3070 e in bf16 in una parte
   della L40 condivisa.
 
-**LoRA.** Non si addestrano i 3,8 miliardi di pesi. Accanto a ogni matrice lineare W si aggiunge un termine di
-rango basso:
+**LoRA.** Non si addestrano i 3,8 miliardi di pesi. Accanto a ogni matrice lineare $W$ si aggiunge un termine
+di rango basso:
 
-W' = W + (α/r) · B·A,   con A ∈ ℝ^{r×d_in}, B ∈ ℝ^{d_out×r}, r = 16, α = 32
+```math
+\underbrace{W'}_{d_{\text{out}} \times d_{\text{in}}}
+= \underbrace{W}_{d_{\text{out}} \times d_{\text{in}}}
++ \frac{\alpha}{r}\; \underbrace{B}_{d_{\text{out}} \times r}\; \underbrace{A}_{r \times d_{\text{in}}},
+\qquad r = 16,\quad \alpha = 32
+```
 
-Si addestrano solo A e B:
-- 4 matrici per strato: `qkv_proj`, `o_proj`, `gate_up_proj`, `down_proj`;
-- 32 strati, circa 786.000 parametri per strato;
-- **circa 25 milioni di parametri, lo 0,66%** del modello.
+$W$ resta congelata e si addestrano solo $A$ e $B$. Per ogni matrice sono $r (d_{\text{in}} + d_{\text{out}})$
+parametri invece di $d_{\text{in}} \cdot d_{\text{out}}$:
+
+| Matrice (per strato) | $d_{\text{in}}$ | $d_{\text{out}}$ | Parametri LoRA $r (d_{\text{in}} + d_{\text{out}})$ |
+|---|---|---|---|
+| `qkv_proj` | 3072 | 9216 | 196.608 |
+| `o_proj` | 3072 | 3072 | 98.304 |
+| `gate_up_proj` | 3072 | 16384 | 311.296 |
+| `down_proj` | 8192 | 3072 | 180.224 |
+| **Totale per strato** | | | **786.432** |
+
+Su 32 strati sono **circa 25,2 milioni di parametri, lo 0,66%** del modello.
 
 Vantaggi: poca memoria, addestramento veloce, e il modello base resta intatto. L'adapter è un file di 50 MB
 (pesi in bf16, round 0) o 100 MB (in float32, v2).
@@ -290,16 +303,34 @@ Codice: `src/benchmark/`. Documento: [benchmark.md](addestramento/benchmark.md).
 - Al massimo una domanda per istante di un agente, così non ci sono fotogrammi quasi identici.
 
 **Metriche.**
-- **Accuratezza con intervallo di Wilson al 95%.** Con n domande e p̂ corrette:
-  centro = (p̂ + z²/2n)/(1 + z²/n), semiampiezza = z·√(p̂(1−p̂)/n + z²/4n²)/(1 + z²/n), con z = 1,96. È più
-  affidabile dell'intervallo normale vicino a 0 e a 1 e con n piccoli.
-- **Test di McNemar esatto** per confrontare due modelli sulle stesse domande. Contano solo le coppie
-  discordanti: b = giuste solo per A, c = giuste solo per B. Se i modelli fossero equivalenti, b ~
-  Binomiale(b + c, ½); p = 2·P(X ≤ min(b, c)). È il test corretto per misure **appaiate**: due accuratezze
-  sulle stesse domande non sono campioni indipendenti.
-- **Struttura percezione-ragionamento-azione e fedeltà della percezione**: quota dei numeri citati nei passi
-  `observe` presenti davvero nella scena, cioè l'assenza di allucinazioni.
-- **Categoria A (azione)**: la manovra scelta su 600 scene fisse di test.
+
+*Accuratezza con intervallo di Wilson al 95%.* Con $n$ domande, $\hat p$ la quota di risposte corrette e
+$z = 1{,}96$:
+
+```math
+\text{centro} = \frac{\hat p + \dfrac{z^2}{2n}}{1 + \dfrac{z^2}{n}},
+\qquad
+\text{semiampiezza} = \frac{z}{1 + \dfrac{z^2}{n}} \sqrt{\frac{\hat p\,(1 - \hat p)}{n} + \frac{z^2}{4n^2}}
+```
+
+È più affidabile dell'intervallo normale vicino a 0 e a 1 e con $n$ piccolo.
+
+*Test di McNemar esatto*, per confrontare due modelli sulle stesse domande. Contano solo le coppie discordanti:
+$b$ = giuste solo per A, $c$ = giuste solo per B. Se i modelli fossero equivalenti:
+
+```math
+b \sim \text{Binomiale}\!\left(b + c,\ \tfrac{1}{2}\right),
+\qquad
+p = 2\, P\big(X \le \min(b, c)\big)
+```
+
+È il test corretto per misure **appaiate**: due accuratezze sulle stesse domande non sono campioni
+indipendenti.
+
+Le altre metriche:
+- **struttura percezione-ragionamento-azione e fedeltà della percezione**: quota dei numeri citati nei passi
+  `observe` presenti davvero nella scena, cioè l'assenza di allucinazioni;
+- **categoria A (azione)**: la manovra scelta su 600 scene fisse di test.
 
 **Risultati attuali** (accuratezza sulle 1.346 domande):
 
@@ -328,9 +359,15 @@ Codice: `src/training/inference.py`.
 - **Cache K/V**: chiavi e valori dell'attenzione dei token già letti si conservano, invece di ricalcolarli a
   ogni token.
 
-Phi-3-mini non condivide le teste K/V (niente *grouped-query attention*). La cache costa quindi 2 (K e V) ×
-32 strati × 3072 × 2 byte = circa 0,4 MB per token, cioè **circa 1,6 GB per sequenza a 4096 token**. Per questo
-si usa un'unica cache della dimensione del batch massimo, e sulla 3070 batch 1–2.
+Phi-3-mini non condivide le teste K/V (niente *grouped-query attention*). La cache costa quindi:
+
+```math
+\underbrace{2}_{K,\,V} \times \underbrace{32}_{\text{strati}} \times \underbrace{3072}_{d_{\text{model}}}
+\times \underbrace{2\ \text{byte}}_{\text{bf16}} \approx 0{,}4\ \text{MB per token}
+```
+
+cioè **circa 1,6 GB per sequenza a 4096 token**. Per questo si usa un'unica cache della dimensione del batch
+massimo, e sulla 3070 batch 1–2.
 
 Per Qwen (0,5B) ogni passo di decodifica è registrato in un **CUDA graph**: si elimina l'overhead di Python e
 del lancio dei kernel, e un token passa da ~60 ms a ~16 ms per tutto il batch. Un test verifica che il
@@ -360,17 +397,32 @@ Contarli impedisce che un buon punteggio nasconda un modello che si regge sugli 
 - Metriche: collisioni, compiti non completati (veicoli mai arrivati), tempo perso, quasi-collisioni, accordo
   con l'esperto.
 
-**Tempo perso.** Per ogni veicolo e ogni passo dt si somma dt·max(0, 1 − v/v_limite): il tempo perso rispetto
-a guidare al limite. Conta anche i veicoli ancora in coda a fine episodio, a differenza del ritardo medio, che
-conta solo chi è arrivato. Un modello che blocca l'incrocio sembrerebbe quindi migliore col ritardo medio e
+**Tempo perso.** Per ogni veicolo e ogni passo $\Delta t$ si somma il tempo perso rispetto a guidare al limite:
+
+```math
+T_{\text{perso}} = \sum_{\text{veicoli}} \sum_{t} \Delta t \cdot \max\!\left(0,\ 1 - \frac{v_t}{v_{\text{limite}}}\right)
+```
+
+Conta anche i veicoli ancora in coda a fine episodio, a differenza del ritardo medio, che conta solo chi è
+arrivato. Un modello che blocca l'incrocio sembrerebbe quindi migliore col ritardo medio e
 peggiore, giustamente, col tempo perso.
 
 **Differenza appaiata.** Il tempo perso varia molto da un episodio all'altro (all'incrocio da 22 a 840 s per
-l'esperto). Si confrontano allora due modelli **episodio per episodio** sullo stesso seme: d_i = KPI_B − KPI_A,
-d̄ ± 1,96·sd/√n.
+l'esperto). Si confrontano allora due modelli **episodio per episodio** sullo stesso seme:
 
-Il numero di episodi si sceglie con la potenza del test. All'incrocio sd ≈ 435 s, quindi per vedere all'80%
-una differenza di:
+```math
+d_i = \text{KPI}_{B,i} - \text{KPI}_{A,i},
+\qquad
+\text{intervallo al 95\%:}\quad \bar d \pm 1{,}96\, \frac{s_d}{\sqrt{n}}
+```
+
+Il numero di episodi si sceglie con la potenza del test. Per vedere all'80% una differenza $\delta$ servono
+
+```math
+n \approx \left(\frac{(z_{0{,}975} + z_{0{,}8})\, s_d}{\delta}\right)^{2} = \left(\frac{2{,}8\, s_d}{\delta}\right)^{2}
+```
+
+episodi. All'incrocio $s_d \approx 435$ s, quindi per una differenza di:
 - 480 s bastano circa 7 episodi;
 - 200 s ne servono circa 40;
 - 100 s ne servono circa 150.
