@@ -27,6 +27,13 @@ from src.utils.config import PROJECT_ROOT, load_paths
 
 BRIDGE = Path(__file__).with_name("carla_bridge.py")
 
+# What the CARLA camera shows: follow a vehicle (id prefix) or look at a fixed SUMO point.
+CAMERA = {
+    "lane_merge": {"follow": "ag_ramp"},
+    "unsignalized_intersection": {"focus": (200.0, 200.0)},
+    "adaptive_convoy": {"follow": "ag_pl_0"},
+}
+
 
 def net_file(sumocfg: Path) -> Path:
     tag = ET.parse(sumocfg).getroot().find(".//net-file")

@@ -48,14 +48,6 @@ def default_adapter(cfg) -> Path:
     return PROJECT_ROOT / cfg.sft.out / ADAPTER
 
 
-# What the CARLA camera shows: follow a vehicle (id prefix) or look at a fixed SUMO point.
-CAMERA = {
-    "lane_merge": {"follow": "ag_ramp"},
-    "unsignalized_intersection": {"focus": (200.0, 200.0)},
-    "adaptive_convoy": {"follow": "ag_pl_0"},
-}
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenario", help=f"one of {sorted(SCENARIOS)}")
@@ -74,9 +66,16 @@ def main() -> None:
     parser.add_argument("--model-remote", metavar="URL",
                         help="use the model served at URL (scripts/serve_model.py on the GPU server) instead of "
                              "loading one here; --adapter is then the server's")
+    parser.add_argument("--max-batch", type=int, help="override inference.max_batch (GPU memory of the decoder: "
+                                                       "1 on the 8 GB RTX 3070 next to CARLA)")
+    parser.add_argument("--gpu-memory-fraction", type=float, help="override inference.gpu_memory_fraction")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
+    if args.max_batch is not None:
+        cfg.inference.max_batch = args.max_batch
+    if args.gpu_memory_fraction is not None:
+        cfg.inference.gpu_memory_fraction = args.gpu_memory_fraction
     model = controller = cosim = None
     if not args.expert and args.model_remote:
         from src.training.service import RemoteModel
@@ -95,7 +94,7 @@ def main() -> None:
         controller = LearnedController(model.complete, cfg.model.format,
                                        cfg.inference.shield and not args.no_shield)
     if args.carla:
-        from src.simulation.cosim import CarlaCoSimulation
+        from src.simulation.cosim import CAMERA, CarlaCoSimulation
 
         args.out.mkdir(parents=True, exist_ok=True)
         cosim = CarlaCoSimulation(carla_port=args.carla_port, log=args.out / "carla_bridge.log",

@@ -126,19 +126,73 @@ class LearnedController:
         if self.shield and unsafe(record, action):
             self.steps.append(LearnerStep(**log, decision=decision, executed="expert", intervention="safety"))
             return record.action
-        # The expert's messages are not sent: forget its requests, send the model's with real ids.
-        agent.retract(record.action)
-        for m in action.messages:
-            agent.send(m.performative, m.topic, m.content, m.receiver, m.in_reply_to)
-        action = action.model_copy(update={"messages": agent.flush_outbox()})
-        agent.memory.facts["last_maneuver"] = action.maneuver
         self.steps.append(LearnerStep(**log, decision=decision, executed="learner"))
-        return action
+        return execute(agent, record, action)
 
     def finish(self, episode_dir: Path) -> None:
         with open(Path(episode_dir) / LEARNER_FILE, "w", encoding="utf-8") as f:
             for s in self.steps:
                 f.write(s.model_dump_json() + "\n")
+
+
+def execute(agent: VehicleAgent, record: DecisionStep, action: Action) -> Action:
+    """The model's action replaces the expert's: its messages are sent instead of the expert's."""
+    agent.retract(record.action)  # forget the expert's requests, send the model's with real ids
+    for m in action.messages:
+        agent.send(m.performative, m.topic, m.content, m.receiver, m.in_reply_to)
+    action = action.model_copy(update={"messages": agent.flush_outbox()})
+    agent.memory.facts["last_maneuver"] = action.maneuver
+    return action
+
+
+class ReplayDivergence(RuntimeError):
+    """The replayed episode no longer matches the recorded one (code or SUMO changed since)."""
+
+
+class ReplayController(LearnedController):
+    """Executes again what was executed in a recorded episode, from its ``learner.jsonl``, without the model.
+
+    SUMO and the agents are deterministic for a given seed, so the same answers applied at the same
+    decisions reproduce the episode exactly; the recorded choice (model or expert, i.e. invalid answer
+    or shield) is kept as it was, whatever the shield setting.  Raises :class:`ReplayDivergence` as soon
+    as a decision does not line up with the recording.
+    """
+
+    def __init__(self, recorded: list[LearnerStep]) -> None:
+        super().__init__(complete=lambda conversations: [None] * len(conversations))
+        self.recorded = recorded
+        self._next = 0
+
+    def start(self, episode_id: str) -> None:
+        super().start(episode_id)
+        self._next = 0
+
+    def decide(self, batch: list[tuple[VehicleAgent, DecisionStep]]) -> list[Action]:
+        return [self._replay(agent, record) for agent, record in batch]
+
+    def _replay(self, agent: VehicleAgent, record: DecisionStep) -> Action:
+        if self._next >= len(self.recorded):
+            raise ReplayDivergence(f"decision of {agent.id} at step {record.step} beyond the "
+                                   f"{len(self.recorded)} recorded")
+        rec = self.recorded[self._next]
+        if (rec.agent_id, rec.step) != (agent.id, record.step):
+            raise ReplayDivergence(f"decision {self._next}: recorded {rec.agent_id} at step {rec.step}, "
+                                   f"replayed {agent.id} at step {record.step}")
+        self._next += 1
+        self.steps.append(rec)
+        if rec.executed == "expert":
+            return record.action
+        try:
+            _, action = parse_decision(rec.answer, agent)
+        except (ValueError, KeyError, ValidationError) as exc:
+            raise ReplayDivergence(f"decision {self._next - 1} executed by the model no longer parses: "
+                                   f"{exc}") from exc
+        return execute(agent, record, action)
+
+    @property
+    def complete_replay(self) -> bool:
+        """Every recorded decision was replayed."""
+        return self._next == len(self.recorded)
 
 
 def read_learner(path: Path) -> list[LearnerStep]:
