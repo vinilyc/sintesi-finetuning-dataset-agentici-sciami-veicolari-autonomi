@@ -432,7 +432,8 @@ episodi. All'incrocio $s_d \approx 435$ s, quindi per una differenza di:
 - tempo perso +479 s per episodio, intervallo [−61; +1019]: con 5 episodi non è significativo;
 - in un caso (veicoli non connessi) fa meglio dell'esperto: 203 s contro 342 s.
 
-Il v2 è in valutazione sugli stessi episodi.
+La valutazione del v2 su questi episodi è stata interrotta per lasciare la GPU all'addestramento del v3. Finito
+il benchmark del v3, esperto, round 0, v2 e v3 guideranno insieme gli stessi episodi.
 
 ---
 
