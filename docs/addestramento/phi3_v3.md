@@ -3,7 +3,8 @@
 > Obiettivo O5 della proposta. Codice: `src/dataset/qa.py` (primitive e domande riformulate),
 > `scripts/build_qa.py --section qa2`, `configs/dataset.yaml` (sezione `qa2`), `configs/training_phi3_v3.yaml`.
 > Dati: `data/qa2` (stage DVC `qa2`). Il v2 è descritto in [phi3_v2.md](phi3_v2.md), il benchmark in
-> [benchmark.md](benchmark.md).
+> [benchmark.md](benchmark.md), il v4 in [phi3_v4.md](phi3_v4.md). Le 12.000 decisioni del v3 vengono dal dataset 1.7.0,
+> ora in `data/backup/processed_1.7.0`: lo stage `train_phi3_v3` è congelato.
 
 ## 1. Il problema del v2
 

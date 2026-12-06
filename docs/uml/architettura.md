@@ -95,9 +95,9 @@ flowchart LR
         generate["generate<br/>generate_dataset.py"]
         build["build<br/>build_dataset.py"]
         validate["validate<br/>validate_dataset.py"]
-        qa["qa, qa2<br/>build_qa.py"]
+        qa["qa, qa2, qa3<br/>build_qa.py"]
         benchmark["benchmark<br/>build_benchmark.py"]
-        train_phi3["train_phi3_r0, _v2, _v3<br/>train_sft.py"]
+        train_phi3["train_phi3_r0, _v2, _v3, _v4<br/>train_sft.py"]
         train["train (congelato)<br/>train_sft.py"]
         self_improve["self_improve (congelato)<br/>self_improve.py"]
     end
@@ -106,7 +106,7 @@ flowchart LR
         raw[("data/raw<br/>tracce degli episodi")]
         processed[("data/processed, data/splits<br/>campioni instruct / cot")]
         quality_rep[("reports/quality")]
-        qa_data[("data/qa, data/qa2<br/>domande di addestramento")]
+        qa_data[("data/qa, data/qa2, data/qa3<br/>domande di addestramento")]
         bench_data[("data/benchmarks<br/>benchmark di dominio")]
         phi3[("models/phi3_cot_*<br/>adapter LoRA")]
         bench_rep[("reports/benchmark")]
@@ -137,9 +137,9 @@ flowchart LR
 ```
 
 Il fine-tuning di Phi-3 gira sul server GPU. L'adapter si riporta sul PC e si registra con
-`dvc commit train_phi3_v3`, senza rieseguire lo stage.
+`dvc commit train_phi3_v4` (dopo `dvc unfreeze train_phi3_v4`), senza rieseguire lo stage.
 
-Il round 0 di Phi-3 e gli stage del Qwen sono **congelati** (`frozen`): sono stati addestrati su versioni
+Il round 0, il v2 e il v3 di Phi-3 e gli stage del Qwen sono **congelati** (`frozen`): sono stati addestrati su versioni
 precedenti del dataset, e `dvc repro` non li riesegue. I loro output restano versionati.
 
 ## 4. Dipendenze tra i moduli
@@ -347,6 +347,10 @@ classDiagram
             build()
             PRIMITIVES
         }
+        class moments {
+            moment_of()
+            MOMENTS
+        }
     }
 
     namespace benchmark {
@@ -368,6 +372,7 @@ classDiagram
         }
         class data {
             conversation()
+            stratified_subsample()
         }
         class sft {
             train()
@@ -418,6 +423,7 @@ classDiagram
     dataset_build ..> curation
     dataset_build ..> formats
     dataset_build ..> io
+    dataset_build ..> moments
     quality ..> curation
     quality ..> formats
     quality ..> io
@@ -432,6 +438,7 @@ classDiagram
     training_config ..> formats
     training_config ..> generation
     data ..> formats
+    data ..> moments
     sft ..> training_config
     sft ..> data
     sft ..> models
@@ -485,7 +492,9 @@ classDiagram
 | `generate_dataset.py` | `generate` | `dataset/generation` |
 | `build_dataset.py` | `build` | `dataset/build` |
 | `validate_dataset.py` | `validate` | `dataset/formats`, `io`, `quality`, `report`; `simulation/scenarios` |
-| `build_qa.py` | `qa`, `qa2` | `dataset/qa` |
+| `build_qa.py` | `qa`, `qa2`, `qa3` | `dataset/qa` |
+| `validate_qa.py` | — | `dataset/qa`, `io`; `benchmark/questions` |
+| `validate_reasoning.py` | — | `agents/policies/intersection`; `dataset/moments`; `training/config`, `data` |
 | `build_benchmark.py` | `benchmark` | `benchmark/questions` |
 | `train_sft.py` | `train_phi3_*`, `train` | `training/config`, `data`, `sft` |
 | `eval_benchmark.py` | — | `benchmark/scoring`; `training/config`, `data`, `evaluation`, `inference` |
@@ -511,6 +520,8 @@ classDiagram
         +step(perception) Reasoning, Action
         +reason(perception)* Reasoning
         +act(perception, reasoning) Action
+        +retract(action)
+        +adopt(action)
     }
     class MergeAgent
     class IntersectionAgent
@@ -581,7 +592,7 @@ classDiagram
 ```
 
 - **Policy esperte**: ogni scenario usa la propria sottoclasse di `VehicleAgent`, che implementa `reason()`; il runner vede solo l'interfaccia comune.
-- **Controller**: senza controller il runner esegue le azioni degli esperti (generazione del dataset); con un `LearnedController` esegue quelle del modello, mentre le decisioni degli esperti restano come etichette (DAgger, benchmark). `ModelController` è la ricetta serializzabile che ogni processo dei rollout paralleli usa per caricare la propria copia del modello.
+- **Controller**: senza controller il runner esegue le azioni degli esperti (generazione del dataset); con un `LearnedController` esegue quelle del modello, mentre le decisioni degli esperti restano come etichette (DAgger, benchmark). Prima di eseguire la risposta del modello, `execute()` ritira i messaggi dell'esperto (`retract`) e ne riallinea lo stato che dipende dalla decisione all'azione eseguita (`adopt`, ridefinito da ogni policy). `ModelController` è la ricetta serializzabile che ogni processo dei rollout paralleli usa per caricare la propria copia del modello.
 - **Fine dell'episodio**: con `until_finished` il runner si ferma appena `Scenario.finished()` è vero (nella fusione di corsie: tutti i veicoli della rampa immessi o falliti), entro la durata massima configurata.
 - **Co-simulazione**: `CarlaCoSimulation` è un secondo client TraCI che replica l'episodio in CARLA tramite `carla_bridge.py`, eseguito con l'interprete di `.venv-carla`.
 

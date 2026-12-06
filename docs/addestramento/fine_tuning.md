@@ -53,7 +53,14 @@ forward standard (test `test_static_decoder_equals_greedy_generate`).
 ragionano comunque (le loro decisioni sono le etichette, come in DAgger), poi il controller esegue la risposta del
 modello. Senza controller le tracce sono identiche byte per byte a quelle del dataset (verificato rigenerando il
 dataset: stesso hash DVC). Le richieste V2V dell'esperto non eseguite vengono ritirate dalla sua memoria, così le
-risposte degli altri veicoli si riferiscono ai messaggi realmente inviati.
+risposte degli altri veicoli si riferiscono ai messaggi realmente inviati (`retract`). Allo stesso modo `adopt`
+riallinea all'azione eseguita lo stato che il ragionamento dell'esperto aveva modificato come se fosse stata
+eseguita la sua: all'incrocio l'impegno ad attraversare, il rilascio dell'incrocio e le claim inviate; nella
+fusione il beacon di immissione, le richieste a cui ha risposto e la promessa di lasciare spazio; nel convoglio
+gli avvisi di cut-in, le richieste di ingresso a cui ha risposto e i membri del plotone (`VehicleAgent.adopt` e
+`replies` in `src/agents/base.py`, chiamati da `execute` in `src/training/controller.py`). Senza, il prompt
+successivo mostrava fatti dell'esperto mai avvenuti, per esempio `committed=True` mentre il modello si era
+fermato.
 
 **Interventi.** Se la risposta non è valida (JSON malformato, manovra inesistente, risposta a una richiesta mai
 ricevuta) viene eseguita l'azione dell'esperto (`invalid`); con lo shield attivo, una risposta che non frena in una
@@ -274,11 +281,16 @@ python scripts/replay_episode.py runs/phi3_closed_loop_lane_merge/phi3_cot_r0/ro
    rigiocato dagli esperti stessi;
 3. SUMO e le policy esperte sono deterministici, quindi l'episodio è lo stesso: a fine replay `compare` controlla
    che decisioni, percezioni, azioni, esiti e metriche coincidano riga per riga con la registrazione (il testo del
-   ragionamento esperto è confrontato a parte, perché cambia con i template del dataset 1.7.0). Se una decisione non
+   ragionamento esperto è confrontato a parte, perché cambia con i template dei dataset 1.7.0 e 1.8.0). Se una decisione non
    corrisponde più (codice o SUMO cambiati) il replay si ferma con `ReplayDivergence`.
 
 Verificato sugli episodi di Phi-3 r0 (fusione seed 20000: 752 decisioni, 33 min con il modello, 1,6 s in replay;
-incrocio seed 20000-20004, incluse le due collisioni) e degli esperti: tutti identici. L'uscita va in `runs/replay`
+incrocio seed 20000-20004, incluse le due collisioni) e degli esperti: tutti identici con il codice di allora.
+Un episodio guidato dal modello si riproduce identico solo con il codice con cui è stato registrato. Gli episodi
+registrati prima che `execute` chiamasse `adopt` (r0, e il seed 20000 del v3) con il codice attuale non
+coincidono più (`compare` riporta `identical: false`): cambia lo stato dell'esperto, e con esso le etichette e le
+azioni eseguite quando la risposta non era valida. Gli episodi degli esperti non passano da `execute`.
+L'uscita va in `runs/replay`
 (`--out`), mai sopra la registrazione.
 
 ## 8. Limiti
@@ -286,9 +298,10 @@ incrocio seed 20000-20004, incluse le due collisioni) e degli esperti: tutti ide
 - Il ciclo DAgger da solo insegna a imitare le policy esperte. La rietichettatura controfattuale permette di
   superarle, ma solo dove un'alternativa provata per 1 s e seguita dall'esperto per 20 s è migliore: è una ricerca
   locale, non un'ottimizzazione dell'intero episodio.
-- Con il controller l'esperto continua a ragionare sugli stati prodotti dal modello, ma il suo stato interno
-  (ad esempio le richieste a cui crede di aver risposto) segue le proprie decisioni, non quelle eseguite: è
-  un'etichettatura approssimata quando le due divergono a lungo.
+- Con il controller l'esperto continua a ragionare sugli stati prodotti dal modello. Il suo stato interno segue le
+  azioni eseguite (`retract` e `adopt`, §2), ma l'etichetta resta la scelta dell'esperto in stati che da solo non
+  avrebbe raggiunto: è un'etichettatura approssimata quando le traiettorie divergono a lungo. Gli episodi
+  registrati prima di `adopt` (r0, seed 20000 del v3) hanno ancora lo stato dell'esperto ("harness precedente").
 - L'inferenza è il collo di bottiglia: un episodio di 90 s con decine di agenti richiede alcuni minuti.
 - In CARLA i tipi di veicolo SUMO (`agent`, `legacy`) non hanno un blueprint corrispondente: il bridge sceglie un
   modello 3D a caso; i colori di SUMO sono invece sincronizzati.

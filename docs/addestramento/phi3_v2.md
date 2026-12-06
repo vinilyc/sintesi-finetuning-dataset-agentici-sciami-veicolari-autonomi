@@ -2,7 +2,9 @@
 
 > Obiettivo O5 della proposta. Codice: `src/agents/reasoning.py` e `src/agents/policies/` (testo del ragionamento),
 > `src/dataset/qa.py` e `scripts/build_qa.py` (domande di addestramento), `configs/training_phi3_v2.yaml`.
-> Dataset 1.7.0 (`configs/dataset.yaml`), stage DVC `generate`, `build` e `qa`.
+> Dataset 1.7.0, stage DVC `generate`, `build` e `qa`. Dalla 1.8.0 i dati del v2 sono in
+> `data/backup/processed_1.7.0` e lo stage `train_phi3_v2` è congelato. Il v3 è descritto in [phi3_v3.md](phi3_v3.md),
+> il v4 in [phi3_v4.md](phi3_v4.md).
 
 ## 1. Gli errori del round 0
 

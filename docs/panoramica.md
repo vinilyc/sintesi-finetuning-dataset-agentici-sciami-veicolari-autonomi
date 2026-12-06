@@ -119,8 +119,10 @@ parallelo (5 istanze di SUMO) e la generazione è riprendibile.
 3. **Split per episodio** (80/10/10), stratificato per scenario e tipo di episodio. Due decisioni consecutive
    dello stesso episodio sono quasi identiche: dividendo per record finirebbero una in train e una in test, e la
    valutazione sarebbe gonfiata.
-4. **Bilanciamento** del solo train: al massimo 3000 esempi per (scenario, manovra), perché `maintain_speed`
-   domina. Validazione e test restano con la distribuzione naturale.
+4. **Bilanciamento** del solo train: al massimo 3000 esempi per (scenario, manovra, momento), perché `maintain_speed`
+   domina. Il *momento* (dalla 1.8.0, `src/dataset/moments.py`) è la regola rara che la decisione applica, per
+   esempio cedere a un mezzo di soccorso: senza, il tetto scartava proprio i casi rari. Validazione e test restano
+   con la distribuzione naturale.
 
 **Formati.** Due formati chat, con lo stesso prompt:
 - **instruct**: la risposta è solo il JSON della decisione;
@@ -129,8 +131,8 @@ parallelo (5 istanze di SUMO) e la generazione è riprendibile.
 Il prompt contiene **solo ciò che l'agente sa** in quel momento: scena, messaggi, memoria. Non contiene mai le
 opzioni, le priorità o l'esito.
 
-**Numeri (versione 1.7.0).** 300 episodi e 552.030 decisioni grezze, che diventano 291.834 dopo la riduzione.
-Il train ha 36.830 esempi.
+**Numeri (versione 1.8.0).** 300 episodi e 552.030 decisioni grezze, che diventano 291.834 dopo la riduzione.
+Il train ha 66.628 esempi (36.830 nella 1.7.0, bilanciata solo per scenario e manovra).
 
 ---
 
@@ -146,8 +148,10 @@ raccontare, perché mostra il ciclo dati → modello → analisi degli errori �
 | 1.3.0 | un modello piccolo sbagliava a calcolare il gap di sicurezza circa una volta su due | gap di sicurezza scritto accanto a ogni vicino |
 | 1.4.0–1.6.0 | stalli in immissione fra veicolo fermo e mainline | protocollo di immissione 2.0 e 3.0 |
 | 1.7.0 | il modello copiava etichette ("Risk is low") e priorità costanti ("stop=7") senza fare i conti | il ragionamento mostra i conti (es. `40.0 - 3 x 5.00 = 25.0 m >= safe gap 22.1 m`); elenchi di veicoli di al massimo 3 nomi (con elenchi lunghi il modello andava in loop) |
+| 1.8.0 | in closed loop il v3 dava la precedenza a veicoli il cui percorso non incrocia il suo e cedeva il passo senza rallentare; i casi rari (mezzo di soccorso, stallo) avevano poche decine di esempi | il ragionamento dice quali veicoli sono in conflitto e perché (lati del mio percorso) e calcola la velocità per cedere; bilanciamento e scelta delle 12.000 decisioni per momento raro ([report](../reports/quality/dataset_1_8/README.md)) |
 
-In 1.7.0 cambia **solo il testo**: le decisioni sono identiche alla 1.6.0, verificato rigenerando tutti gli
+In 1.7.0 e in 1.8.0 cambia **solo il testo**: le decisioni sono identiche alla versione precedente, verificato
+rigenerando tutti gli
 episodi.
 
 ---
@@ -174,7 +178,7 @@ trovato tre difetti nel protocollo. Per esempio, due veicoli confrontavano dati 
 entrambi la precedenza. Ognuno ha ora un test di regressione.
 
 **Versionamento.**
-- **DVC** (`dvc.yaml`, `dvc.lock`): ogni stage (generate, build, validate, qa, qa2, benchmark, train_phi3_*) dichiara
+- **DVC** (`dvc.yaml`, `dvc.lock`): ogni stage (generate, build, validate, qa, qa2, qa3, benchmark, train_phi3_*) dichiara
   input e output. `dvc.lock` ne registra gli hash, e `dvc repro` riesegue solo ciò che è cambiato. Un commit git
   identifica quindi esattamente una versione di dati, codice e configurazione.
 - **Schema**: versione nello schema Pydantic, esportato come JSON Schema in `docs/schema/`.
@@ -219,7 +223,7 @@ Vantaggi: poca memoria, addestramento veloce, e il modello base resta intatto. L
 **QLoRA contro LoRA bf16.**
 - **Round 0** usa QLoRA: il modello base è quantizzato a 4 bit (NF4) e congelato, e l'adapter si addestra in
   bf16. Così entra nella GPU da 8 GB.
-- **v2 e v3** usano LoRA su base bf16, sulla GPU del server.
+- **v2, v3 e v4** usano LoRA su base bf16, sulla GPU del server.
 
 L'esperimento NF4 lo motiva: l'adapter del v2, addestrato su base bf16 e applicato alla base in 4 bit, peggiora
 in modo significativo:
@@ -240,13 +244,18 @@ e usato in NF4, è invece coerente.
 
 ---
 
-## 8. I tre modelli Phi-3 e perché ognuno nasce dagli errori del precedente
+## 8. I modelli Phi-3 e perché ognuno nasce dagli errori del precedente
 
 | Modello | Dati | Che cosa è emerso |
 |---|---|---|
 | **Round 0** (QLoRA) | 16.000 decisioni CoT (dataset 1.6.0) | ha imparato il formato del ragionamento, ma davanti a una domanda risponde con una decisione di guida ("stop" a "qual è il veicolo più vicino?"); copia etichette e priorità; va in loop sugli elenchi lunghi |
 | **v2** (bf16) | 12.000 decisioni (1.7.0, con i conti) + 4.000 domande (S1, S3, T1, T2, con parafrasi e coppie controfattuali) | 0,98 sui tipi di domanda addestrati, 0,787 sulle manovre; sui tipi mai visti, sopra il caso solo dove servono operazioni già viste (T3, T4), a caso su S2, S4, T5 |
-| **v3** (bf16) | stesse 12.000 decisioni + domande 2.0.0: le 4 di prima + 7 **primitive** | da valutare: deve comporre le operazioni di base sulle domande mai viste ([phi3_v3.md](addestramento/phi3_v3.md)) |
+| **v3** (bf16) | stesse 12.000 decisioni + domande 2.0.0: le 4 di prima + 7 **primitive** | 0,765 sulle domande (S4 e T3 salgono), 0,805 sulle manovre; resta al livello del caso su S2 (0,22) e T5 (0,527). In closed loop (seed 20000) perde quanto l'esperto, ma cede il passo a veicoli non in conflitto e senza rallentare ([phi3_v3.md](addestramento/phi3_v3.md)) |
+| **v4** (bf16) | 12.000 decisioni del dataset 1.8.0 (ragionamento riscritto, fino a 250 righe per ogni momento raro) + domande 3.0.0 (qa2 + primitive P8-P11) | 0,829 sulle domande, 0,837 sulle manovre; S2 0,90, T5 0,667, ma T3 scende a 0,673 e nel convoglio inventa la perdita del V2V. Closed loop in corso ([phi3_v4.md](addestramento/phi3_v4.md)) |
+
+Il **v4** (bf16) usa 12.000 decisioni del dataset 1.8.0, scelte in modo da dare a ogni momento raro fino a 250
+esempi, e le domande 3.0.0 (`data/qa3`): quelle del v3 più le procedure di S2 e T5 (P8-P11). Dati, risultati e
+analisi sono in [phi3_v4.md](addestramento/phi3_v4.md).
 
 **Le domande di addestramento** (`src/dataset/qa.py`) sono la parte originale del lavoro su O5. Tre
 accorgimenti contro la memorizzazione:
@@ -332,20 +341,68 @@ Le altre metriche:
   `observe` presenti davvero nella scena, cioè l'assenza di allucinazioni;
 - **categoria A (azione)**: la manovra scelta su 600 scene fisse di test.
 
-**Risultati attuali** (accuratezza sulle 1.346 domande):
+**Risultati attuali** (accuratezza sulle 1.346 domande; le procedure di S2 e T5 sono addestrate solo nel v4,
+con le primitive P9 e P11, quindi per il v4 restano esclusi solo S4, T3 e T4):
 
-| | Phi-3 base | Round 0 | v2 |
-|---|---|---|---|
-| Tutte | 0,432 | 0,212 | **0,717** |
-| Tipi addestrati (S1, S3, T1, T2) | 0,408 | 0,302 | **0,983** |
-| Tipi esclusi (S2, S4, T3, T4, T5) | 0,451 | 0,140 | **0,505** |
-| Manovra (600 scene) | 0,162 | 0,722 | **0,787** |
+| | Phi-3 base | Round 0 | v2 | v3 | v4 |
+|---|---:|---:|---:|---:|---:|
+| Tutte | 0,432 | 0,212 | 0,717 | 0,765 | **0,829** |
+| Spaziali (S1-S4) | 0,440 | 0,206 | 0,674 | 0,716 | **0,891** |
+| Temporali (T1-T5) | 0,425 | 0,217 | 0,751 | **0,805** | 0,779 |
+| S1 veicolo più vicino | 0,660 | 0,513 | **0,993** | **0,993** | 0,987 |
+| S2 lato di arrivo | 0,280 | 0,053 | 0,247 | 0,220 | **0,900** |
+| S3 quanti sotto il gap sicuro | 0,250 | 0,243 | 0,986 | **0,993** | 0,973 |
+| S4 spazio per cambiare corsia | 0,567 | 0,013 | 0,473 | 0,660 | **0,707** |
+| T1 gap tra 3 s sotto quello sicuro | 0,453 | 0,367 | 0,980 | **0,987** | 0,967 |
+| T2 tempo all'incrocio o a fine corsia | 0,264 | 0,081 | 0,973 | **0,986** | 0,980 |
+| T3 chi arriva prima | 0,527 | 0,160 | 0,653 | **0,840** | 0,673 |
+| T4 gap tra 3 s minore o maggiore | 0,433 | 0,173 | 0,627 | **0,687** | 0,613 |
+| T5 entro nell'incrocio entro 3 s | 0,447 | 0,300 | 0,527 | 0,527 | **0,667** |
+| Lane merge | 0,487 | 0,180 | 0,808 | **0,917** | 0,870 |
+| Incrocio | 0,398 | 0,181 | 0,646 | 0,679 | **0,807** |
+| Convoglio | 0,453 | 0,333 | 0,793 | 0,808 | **0,837** |
+| Risposte leggibili (parse rate) | 0,915 | 0,452 | 0,949 | 0,958 | **0,984** |
+| Struttura percezione-ragionamento-azione | 0,851 | 0,787 | 0,965 | 0,973 | **0,992** |
 
 Come leggerli:
 - il round 0 è **peggio del base** sulle domande, perché ha visto un solo compito (guidare) e risponde a tutto
   con una manovra;
-- il v2 risolve il problema sui tipi addestrati e migliora anche le manovre (p = 8·10⁻⁵ contro il round 0);
-- sui tipi esclusi il v2 è a 0,505, poco sopra il caso (circa 0,47). È il limite che il v3 deve superare.
+- il v2 risolve il problema sui tipi addestrati; il v3 aggiunge le primitive e sale sui tipi esclusi S4 e T3
+  (0,717 → 0,765 nel complesso, p = 0,0001), ma resta al livello del caso su S2 e T5;
+- il v4 sale a 0,829 (McNemar contro il v3: p < 0,0001), soprattutto su S2 (0,220 → 0,900) e T5 (0,527 → 0,667),
+  di cui però ha visto la procedura. Sui tipi esclusi il quadro è misto: S4 sale senza significatività
+  (p = 0,42), T4 scende senza significatività (p = 0,135), **T3 scende** da 0,840 a 0,673 (p = 0,0015). Il v4
+  applica ai tempi di T3 lo schema delle nuove primitive sulle distanze ("X m >= Y m: I get there"), dove il valore
+  più grande vince ([phi3_v4.md](addestramento/phi3_v4.md), §6.1). Calano di poco anche i tipi addestrati
+  (8 domande perse, 0 guadagnate, p = 0,008) e lane merge (p = 0,029).
+
+**Benchmark delle azioni** (600 scene fisse di test; 42 prompt dell'incrocio non entrano nel contesto per
+nessun modello e contano come risposte non leggibili):
+
+| | Phi-3 base | Round 0 | v2 | v3 | v4 |
+|---|---:|---:|---:|---:|---:|
+| Manovra | 0,162 | 0,722 | 0,787 | 0,805 | **0,837** |
+| Manovra, accuratezza bilanciata | 0,156 | 0,722 | 0,755 | 0,770 | **0,799** |
+| Accordo completo (manovra, velocità, messaggi) | 0,122 | 0,683 | 0,755 | 0,773 | **0,805** |
+| Messaggi | 0,210 | 0,900 | 0,903 | **0,910** | **0,910** |
+| MAE della velocità obiettivo (m/s, più basso è meglio) | 1,124 | 0,235 | **0,157** | 0,162 | 0,179 |
+| Risposte leggibili (parse rate) | 0,763 | 0,915 | 0,915 | 0,923 | **0,928** |
+| Lane merge, manovra | 0,223 | 0,730 | 0,828 | 0,860 | **0,902** |
+| Lane merge, accordo completo | 0,163 | 0,707 | 0,795 | 0,833 | **0,893** |
+| Incrocio, manovra | 0,158 | 0,599 | 0,665 | 0,680 | **0,721** |
+| Incrocio, accordo completo | 0,121 | 0,563 | 0,636 | 0,654 | **0,710** |
+| Convoglio, manovra | 0,053 | **1,000** | **1,000** | **1,000** | 0,991 |
+| Convoglio, accordo completo | 0,044 | 0,929 | **0,965** | 0,947 | 0,867 |
+
+Come leggerli:
+- il v4 sceglie la manovra giusta più spesso del v3 (0,805 → 0,837, p = 0,008), soprattutto in lane merge;
+- all'incrocio riconosce meno spesso quando cedere il passo (yield 15/20 → 10/20; 4 dei 5 persi vengono dallo
+  stesso episodio);
+- nel convoglio perde accordo sulla velocità (0,947 → 0,867, p = 0,022): in 11 scene dichiara perso il V2V del
+  predecessore quando è fresco e passa all'ACC con i soli sensori. Viene dal bilanciamento per momento del
+  dataset 1.8.0, che ha decuplicato le righe di quel caso nel sottoinsieme di addestramento;
+- nessuno di questi p resiste alla correzione di Holm sugli 8 test fatti, e le scene sono raggruppate per
+  episodio: la direzione è chiara, l'entità va presa con cautela.
 
 ---
 
@@ -382,7 +439,9 @@ Codice: `src/training/controller.py`, `src/training/final_eval.py`, `scripts/run
 **Come il modello guida.** Il runner degli episodi accetta un `DecisionController`. A ogni istante:
 1. l'esperto ragiona comunque, e la sua decisione è l'etichetta di confronto;
 2. il modello riceve lo stesso prompt e risponde;
-3. si esegue **la risposta del modello**.
+3. si esegue **la risposta del modello**. Prima si tolgono i messaggi preparati dall'esperto (`retract`) e lo
+   stato che il suo ragionamento aveva cambiato, come un impegno ad attraversare o una richiesta a cui crede di
+   aver risposto (`adopt`): il prompt successivo mostra ciò che è stato davvero fatto.
 
 **Due interventi, sempre contati:**
 - **risposta non valida** (JSON rotto, manovra inesistente, risposta a un messaggio mai ricevuto): si esegue
@@ -427,13 +486,41 @@ episodi. All'incrocio $s_d \approx 435$ s, quindi per una differenza di:
 - 200 s ne servono circa 40;
 - 100 s ne servono circa 150.
 
-**Risultati del round 0 all'incrocio** (5 episodi: nominale + 4 edge case):
-- 2 collisioni e 20 agenti che non completano l'attraversamento, contro 0 e 0 dell'esperto;
-- tempo perso +479 s per episodio, intervallo [−61; +1019]: con 5 episodi non è significativo;
-- in un caso (veicoli non connessi) fa meglio dell'esperto: 203 s contro 342 s.
+**Risultati in closed loop finora** (¹ = prodotto prima della correzione dell'harness, "harness precedente"; il
+v3 sui seed 20000-20004 mescolerà quindi le due versioni, e un confronto tra v4 e round 0 sugli stessi seed
+mescola il modello e la correzione):
 
-La valutazione del v2 su questi episodi è stata interrotta per lasciare la GPU all'addestramento del v3. Finito
-il benchmark del v3, esperto, round 0, v2 e v3 guideranno insieme gli stessi episodi.
+| | Esperto | Phi-3 base | Round 0 | v3 | v4 |
+|---|---:|---:|---:|---:|---:|
+| Lane merge nominale (seed 20000), tempo perso | 34,4 s | 37,0 s¹ | 39,2 s¹ | | in corso |
+| Convoglio nominale (seed 20000), errore RMS del gap | 2,38 m | | 0,56 m¹ | | in corso |
+| Incrocio, seed 20000, tempo perso | 324,9 s | | 1533,8 s¹ | 325,1 s¹ | in corso |
+| Incrocio, seed 20000-20004, collisioni | 0 | | 2¹ | in corso | in corso |
+| Incrocio, seed 20000-20004, agenti che non completano l'attraversamento | 0 | | 20¹ | in corso | in corso |
+| Incrocio, seed 20000-20004, tempo perso medio per episodio | 403,3 s | | 882,0 s¹ | in corso | in corso |
+
+Come leggerli:
+- all'incrocio il round 0 ha 2 collisioni (arrivo simultaneo, mezzo di soccorso) e 20 agenti che non completano
+  l'attraversamento. La differenza di tempo perso con l'esperto, +479 s per episodio con intervallo [−61; +1019],
+  con 5 episodi non è significativa; con i veicoli non connessi il round 0 fa meglio dell'esperto (203 s contro
+  342 s);
+- sul seed 20000 il v3 perde quanto l'esperto (325,1 s contro 324,9 s), con 0 collisioni;
+- **correzione dell'harness.** L'esperto ragiona su ogni stato per produrre l'etichetta, e il suo ragionamento
+  aggiornava la memoria come se la sua azione fosse stata eseguita: un impegno a passare all'incrocio, un beacon
+  o una promessa in lane merge, l'ammissione di un veicolo nel convoglio. Il prompt successivo mostrava quindi
+  fatti mai avvenuti. Ora `adopt()` allinea quello stato all'azione davvero eseguita, in tutti e tre gli scenari
+  ([phi3_v4.md](addestramento/phi3_v4.md), §7). I risultati dell'esperto non cambiano; i vecchi closed loop del
+  round 0 in lane merge e nel convoglio non sono confrontabili con quelli nuovi.
+
+**Valutazione in corso** (nessun risultato del v4 in closed loop è ancora disponibile):
+- incrocio, seed 20000-20004: v4, poi v3 sui seed 20001-20004, accanto ai risultati già prodotti di esperto e
+  round 0;
+- convoglio e lane merge: nominale e i 5 casi limite di ciascuno (seed 20000-20005), solo esperto e v4;
+- incrocio: perdita di comunicazioni (seed 20005) e occlusione (seed 20006), solo esperto e v4.
+
+Un episodio per caso limite dà un risultato per caso, non una statistica. I criteri sono stati fissati prima dei
+risultati: sui seed 20000-20004 dell'incrocio nessuna collisione, meno compiti falliti e teletrasporti del round 0, meno
+occorrenze dei tre errori di guida mirati dal v4, tempo perso non peggiore.
 
 ---
 
@@ -460,7 +547,7 @@ l'esperto: +0,89 s per episodio, intervallo [−9,8; +11,6].
 
 ## 13. Ingegneria del software (O6)
 
-- **Test**: 212 test con pytest, unitari e di integrazione con SUMO. Coprono:
+- **Test**: oltre 300 test con pytest, unitari e di integrazione con SUMO. Coprono:
   - lo schema e la coerenza dei record;
   - le policy (ogni difetto trovato ha il suo test di regressione);
   - la riproducibilità degli episodi;
@@ -494,8 +581,9 @@ l'esperto: +0,89 s per episodio, intervallo [−9,8; +11,6].
 - **Il contesto di 4096 token** non basta per gli incroci più congestionati: 42 scene su 600 sono escluse e
   contate a parte.
 - **I modelli piccoli generalizzano poco.** Ciò che non è nei dati non emerge da solo: il v2 non ha mai visto
-  "quale braccio è alla mia destra" e risponde a caso. Il v3 verifica se insegnare le operazioni di base basta a
-  comporle.
+  "quale braccio è alla mia destra" e risponde a caso. Insegnare le operazioni di base aiuta solo in parte: il v3
+  sale su S4 e T3 ma non su S2 e T5, e quando il v4 impara le procedure di S2 e T5 le applica anche a T3, dove il
+  confronto ha il verso opposto.
 - **Pochi episodi in closed loop** per i modelli Phi-3, lenti in inferenza: le differenze piccole non sono
   rilevabili, e lo si dice con la potenza del test.
 
@@ -514,7 +602,8 @@ In simulazione si controllano gli edge case e ogni etichetta è corretta per cos
 **Il modello ha visto le domande del benchmark?** No.
 - Le domande vengono dagli episodi di test, separati per episodio.
 - Le domande di addestramento usano altre formulazioni.
-- Cinque tipi non sono mai addestrati.
+- Cinque tipi non sono mai addestrati come domande. Dal v4 però le primitive P9 e P11 insegnano il procedimento di
+  S2 e T5, quindi per il v4 restano davvero esclusi solo S4, T3 e T4.
 - Un test verifica che i tipi esclusi non entrino nei dati.
 
 **Perché McNemar e non un confronto di accuratezze?** Le due accuratezze sono misurate sulle stesse domande,
