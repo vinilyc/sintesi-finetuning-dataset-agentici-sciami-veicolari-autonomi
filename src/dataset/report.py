@@ -226,7 +226,8 @@ def render_markdown(metrics: dict, checks: list[dict], figures: list[str], stats
         "",
         f"Formati: {', '.join(f'`{f}`' for f in stats['config']['formats'])}; split per episodio "
         f"{stats['config']['split']} (seed {stats['config']['seed']}); bilanciamento del train a "
-        f"{stats['config']['balance']['max_per_class']} campioni per (scenario, manovra).",
+        f"{stats['config']['balance']['max_per_class']} campioni per (scenario, manovra"
+        f"{', momento' if stats['config']['balance'].get('by_moment') else ''}).",
         "",
         "## 2. Controlli (quality gate)",
         "",
