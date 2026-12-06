@@ -26,6 +26,7 @@ from src.agents.policies.common import (
 )
 from src.agents.reasoning import ReasoningBuilder, assess_risk
 from src.agents.schema import (
+    Action,
     AgentDescriptor,
     Maneuver,
     Perception,
@@ -80,6 +81,10 @@ class ConvoyAgent(VehicleAgent):
         return self.memory.facts["members"]
 
     def reason(self, p: Perception) -> Reasoning:
+        facts = self.memory.facts
+        # the decision-dependent state before the expert decides, for adopt()
+        self._before = (set(facts.get("cut_in_notified", ())), set(facts.get("answered", ())))
+        self._admitted: list[str] = []  # joiners the expert accepts into the platoon at this step (leader)
         rb = ReasoningBuilder()
         role = self.descriptor.role
         if role == Role.PLATOON_LEADER:
@@ -99,6 +104,34 @@ class ConvoyAgent(VehicleAgent):
         else:
             self._join(p, rb)
         return rb.decide()
+
+    def adopt(self, action: Action) -> None:
+        """The executed action replaced the expert's: cut-in notices, answered join requests and members follow it.
+
+        The expert reasons as if its own messages were sent: a cut-in notice marks the intruder as notified
+        and the leader's acceptance makes the joiner a member.  Without this a model that stays silent would
+        never notify the cut-in, and its leader would count as members vehicles it never accepted.  The
+        member lists synchronised from received messages (followers, joiner) are perception and are kept.
+        """
+        before = getattr(self, "_before", None)
+        if before is None:  # adopt without a decision of the expert in this step: nothing to undo
+            return
+        facts = self.memory.facts
+        notified, answered = before
+        notified = notified | {m.content.get("intruder") for m in action.messages
+                               if m.topic == Topic.CUT_IN and m.performative == Performative.INFORM
+                               and isinstance(m.content.get("intruder"), str)}
+        if notified or "cut_in_notified" in facts:
+            facts["cut_in_notified"] = notified
+        replies = self.replies(action, Topic.PLATOON_JOIN)
+        if "answered" in facts or answered or replies:
+            facts["answered"] = answered | set(replies)
+        if self.descriptor.role != Role.PLATOON_LEADER:
+            return
+        accepted = [sender for sender, perf in replies.values() if perf == Performative.ACCEPT]
+        members = [m for m in self.members if m not in self._admitted or m in accepted]
+        members += [s for s in accepted if s not in members]
+        facts["members"] = members
 
     # ------------------------------------------------------------------ #
 
@@ -138,6 +171,7 @@ class ConvoyAgent(VehicleAgent):
             if len(self.members) < self.max_size:
                 tail = self.members[-1]
                 self.members.append(req.sender)
+                self._admitted.append(req.sender)
                 self.send(Performative.ACCEPT, Topic.PLATOON_JOIN,
                           {"platoon_id": self.platoon_id, "tail": tail, "members": list(self.members)},
                           req.sender, req.msg_id)

@@ -177,3 +177,27 @@ class VehicleAgent(ABC):
         for msg_id in ids:
             self.memory.sent.pop(msg_id, None)
         self._sent_log = [m for m in self._sent_log if m.msg_id not in ids]
+
+    def adopt(self, action: Action) -> None:
+        """Align the state that depends on the decision with an executed action that replaced the expert's.
+
+        In closed loop the expert still reasons on every state (its decision is the label), and its
+        reasoning may update the agent's memory as if its own action were executed (e.g. a commitment).
+        A controller that executes another action calls this after :meth:`retract`, so that the next
+        prompt shows what was actually done.  Policies override it; by default there is nothing to align.
+        """
+
+    def replies(self, action: Action, topic: Topic) -> dict[str, tuple[str, Performative]]:
+        """Requests of ``topic`` addressed to me that ``action`` answers: request id -> (sender, performative).
+
+        An accept or a reject always names its request (``in_reply_to``, checked by the message schema and,
+        for a model answer, against the requests in memory by the controller).
+        """
+        out: dict[str, tuple[str, Performative]] = {}
+        for m in action.messages:
+            if m.topic != topic or m.performative not in (Performative.ACCEPT, Performative.REJECT):
+                continue
+            request = self.memory.requests.get(m.in_reply_to)
+            if request is not None and request.topic == topic:
+                out[request.msg_id] = (request.sender, m.performative)
+        return out

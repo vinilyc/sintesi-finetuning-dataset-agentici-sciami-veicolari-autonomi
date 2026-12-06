@@ -1,6 +1,6 @@
 # Synthetic dataset: generation plan (O3) and curation/splitting (O3/O4).
 # Tracked by DVC as the params file of the `generate` and `build` stages (dvc.yaml).
-version: 1.7.0  # 1.1.0: belief state (agent memory) in records and prompts; 1.2.0: previous maneuver hidden from prompts; 1.3.0: safe gap of lane neighbors in prompts; 1.4.0: lane-merge protocol 2.0 (merge beacons, speed matching, virtual leader, zipper) and merge gap in prompts; 1.5.0: merging vehicles from V2V beacons projected onto ego's lane in prompts; 1.6.0: lane-merge protocol 3.0 (a vehicle too close to a stopped merger, or alongside it, drives on instead of waiting); 1.7.0: reasoning traces show the computation on the perceived values (comparisons, formulas), rule priorities instead of utilities, vehicle lists of at most 3 ids; question-answering samples (qa)
+version: 1.8.0  # 1.1.0: belief state (agent memory) in records and prompts; 1.2.0: previous maneuver hidden from prompts; 1.3.0: safe gap of lane neighbors in prompts; 1.4.0: lane-merge protocol 2.0 (merge beacons, speed matching, virtual leader, zipper) and merge gap in prompts; 1.5.0: merging vehicles from V2V beacons projected onto ego's lane in prompts; 1.6.0: lane-merge protocol 3.0 (a vehicle too close to a stopped merger, or alongside it, drives on instead of waiting); 1.7.0: reasoning traces show the computation on the perceived values (comparisons, formulas), rule priorities instead of utilities, vehicle lists of at most 3 ids; question-answering samples (qa); 1.8.0: at the intersection the reasoning says which crossing claims conflict with my path and why (sides of my path) and computes the yielding speed, car following writes target = min(..., desired speed); train balancing per (scenario, maneuver, moment) with meta.moment (src/dataset/moments.py)
 
 generation:
   out: data/raw
@@ -25,7 +25,8 @@ build:
   redundancy:
     keep_every: 6            # in a run of equivalent consecutive decisions keep one every N (= 3 s)
   balance:                   # applied to the train split only
-    max_per_class: 3000      # per (scenario, maneuver); rarer classes are kept entirely
+    max_per_class: 3000      # per (scenario, maneuver, moment); rarer classes are kept entirely
+    by_moment: true          # 1.8.0: the moment (rule applied, src/dataset/moments.py) is part of the class
 
 qa:                          # multi-task samples (src/dataset/qa.py): questions on the scenes of the train/val episodes
   out: data/qa               # not inside data/processed, an output of the build stage
@@ -44,6 +45,22 @@ qa2:                         # version 2.0.0 for model v3: + primitives (trainin
   seed: 7                    # same seed: the S1/S3/T1/T2 questions are those of 1.0.0, plus the "Asked" line
   per_type: 1000
   per_primitive: 600         # 7 primitives x 600, balanced answers; val: a tenth
+  counterfactual_share: 0.3
+  max_per_agent: 2
+  tokenizer: microsoft/Phi-3-mini-4k-instruct
+  max_prompt_tokens: 3072
+
+qa3:                         # version 3.0.0 for model v4: qa2 unchanged (same rows) + P8-P11 against the S2/T5 errors
+  version: 3.0.0             # of v3 (reports/quality/qa3): side of an arm (inverse of P1), side of a vehicle from its
+  out: data/qa3              # crossing message (P1 + P2 composed), reach of the lane end in H s (P6 with the distance),
+                             # actual entry within H s only where the prompt determines it, contrast pairs P9/P2, P11/P10
+  types: [S1, S3, T1, T2, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11]
+  restate: true
+  seed: 7                    # same seed and settings as qa2: its 9065 rows come out identical
+  per_type: 1000
+  per_primitive: 600
+  counts: {P8: 240, P9: 480, P10: 480, P11: 480}  # P8/P9: 20/40 per configuration (my arm x side); val: a tenth
+  contrast_share: 0.33       # of the P9 and P11 questions, also asked as P2 / P10 on the same scene
   counterfactual_share: 0.3
   max_per_agent: 2
   tokenizer: microsoft/Phi-3-mini-4k-instruct

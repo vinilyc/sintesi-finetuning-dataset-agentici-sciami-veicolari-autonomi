@@ -59,12 +59,13 @@ dei sensori e del canale V2V.
 | Validazione | ogni riga viene validata con lo schema Pydantic; le righe non valide sono scartate e riportate | nessun record incoerente nel dataset |
 | Riduzione della ridondanza | lungo la traiettoria di ogni agente, in una sequenza di decisioni con la stessa *firma* (ruolo, manovra, rischio, pattern della motivazione, tipi di messaggi ricevuti e inviati) si tiene un record ogni 6 (3 s); il primo di ogni sequenza e i record *salienti* (risposte accept/reject, warning, rischio alto o critico) sono sempre tenuti | ogni 0.5 s l'agente ripete spesso la stessa decisione: i duplicati quasi identici non insegnano nulla e sbilanciano il dataset |
 | Split | per **episodio** (80/10/10), stratificato per (scenario, tipo di episodio, edge case forzato), ordine dato da un hash con seed, dimensioni col metodo dei resti maggiori | le decisioni consecutive dello stesso episodio sono quasi identiche: lo split per record le farebbe finire sia nel train che nel test |
-| Bilanciamento | solo sul train: ogni classe (scenario, manovra) è limitata a 3000 campioni; le classi più rare sono tenute tutte | `maintain_speed`/`follow` dominano le tracce grezze; val e test mantengono la distribuzione naturale |
+| Bilanciamento | solo sul train: ogni classe (scenario, manovra, momento) è limitata a 3000 campioni; le classi più rare sono tenute tutte. Il *momento* (`src/dataset/moments.py`, dalla 1.8.0) è la prima regola rara che il ragionamento applica (per esempio cedere a un mezzo di soccorso, stallo risolto, claim mancante) oppure `routine` | `maintain_speed`/`follow` dominano le tracce grezze; val e test mantengono la distribuzione naturale |
 
 ## 4. Formati
 
 Ogni campione è nel formato chat (`messages`) accettato direttamente dai chat template di Hugging Face/TRL,
-più i metadati (`meta`: episodio, scenario, agente, ruolo, manovra, rischio, split, tipo di episodio, edge case).
+più i metadati (`meta`: episodio, scenario, agente, ruolo, manovra, rischio, split, tipo di episodio, edge case e,
+dalla 1.8.0, il momento della decisione, `meta.moment`).
 I due formati condividono gli stessi record e lo stesso prompt; i file `instruct/*.jsonl` e `cot/*.jsonl`
 sono allineati riga per riga.
 
@@ -134,8 +135,9 @@ valutando un modello.
 | 1.3.0 | gap sicuro dei vicini di corsia nel prompt ("safe X m"), con la stessa `safe_gap()` delle policy | un modello da 0,5B sbagliava questo calcolo circa una volta su due |
 | 1.4.0–1.6.0 | protocollo di immissione 2.0 e 3.0 (beacon, leader virtuale, cerniera, veicolo fermo troppo vicino) | stalli fra veicoli in immissione e mainline |
 | 1.7.0 | il ragionamento mostra i conti sui valori percepiti, opzioni in ordine di priorità senza utilità, elenchi di al massimo 3 veicoli; domande di addestramento (`data/qa`) | il modello copiava etichette e priorità invece di calcolare ([phi3_v2.md](../addestramento/phi3_v2.md)) |
+| 1.8.0 | stesse decisioni della 1.7.0; all'incrocio il ragionamento dice quali claim sono in conflitto con il mio percorso e perché (lati del percorso) e calcola la velocità per cedere il passo; il car following scrive `target = min(..., velocità desiderata)`; train bilanciato per (scenario, manovra, momento), con `meta.moment` | in closed loop il v3 dava la precedenza a veicoli non in conflitto e cedeva il passo senza rallentare; i momenti rari avevano poche decine di esempi nelle 12 000 decisioni ([report 1.8.0](../../reports/quality/dataset_1_8/README.md)) |
 
-Composizione della versione corrente (1.7.0). La simulazione è quella della 1.6.0; i conteggi dopo la riduzione
+Composizione della versione corrente (1.8.0). La simulazione è quella della 1.6.0; i conteggi dopo la riduzione
 della ridondanza cambiano di poco perché la firma delle sequenze ripetute include il testo della motivazione:
 
 | | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | Totale |
@@ -143,10 +145,12 @@ della ridondanza cambiano di poco perché la firma delle sequenze ripetute inclu
 | episodi | 100 | 100 | 100 | 300 |
 | decisioni grezze | 115 076 | 234 501 | 202 453 | 552 030 |
 | dopo riduzione della ridondanza | 55 242 | 131 617 | 104 975 | 291 834 |
-| campioni train / val / test | 6 941 / 7 164 / 5 813 | 11 866 / 16 169 / 11 901 | 18 023 / 13 896 / 14 949 | 36 830 / 37 229 / 32 663 |
+| campioni train / val / test | 8 265 / 7 164 / 5 813 | 12 857 / 16 169 / 11 901 | 45 506 / 13 896 / 14 949 | 66 628 / 37 229 / 32 663 |
 
-Il train è bilanciato (al massimo 3000 campioni per scenario e manovra), per questo è più piccolo di
-validazione e test, che mantengono la distribuzione naturale. Ogni campione esiste in entrambi i formati.
+Il train è bilanciato (al massimo 3000 campioni per scenario, manovra e momento): le situazioni comuni sono
+ridotte, i momenti rari tenuti tutti. Dalla 1.8.0 è più grande di validazione e test (nella 1.7.0, bilanciato solo
+per scenario e manovra, aveva 36 830 campioni); validazione e test mantengono la distribuzione naturale. Ogni
+campione esiste in entrambi i formati.
 I controlli di qualità e le figure sono nel [report di qualità](../../reports/quality/report.md).
 
 ## 6. Correzioni emerse dalla generazione su larga scala

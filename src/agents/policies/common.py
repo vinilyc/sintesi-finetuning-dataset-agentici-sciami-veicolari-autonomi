@@ -120,20 +120,19 @@ def car_following_options(
         return
     # Behind a slower leader the surplus gap is closed gradually: the leader caps the target speed.
     target = cruise if lead is None else min(cruise, lead.speed + (gap_of(lead) - safe) / GAP_CLOSING_TIME)
+    if lead is not None:
+        # one template for both cases: the comparison with the desired speed is an explicit min()
+        free = lead.speed + (gap_of(lead) - safe) / GAP_CLOSING_TIME
+        rb.check(f"Following {lead.id}: its speed + (gap - safe gap) / {GAP_CLOSING_TIME:g} s = "
+                 f"{lead.speed:.1f} + ({gap_of(lead):.1f} - {safe:.1f}) / {GAP_CLOSING_TIME:g} = {free:.1f} m/s; "
+                 f"target = min({free:.1f}, my desired speed {cruise:.1f}) = {target:.1f} m/s.")
     if target < cruise:
-        rb.check(f"Following {lead.id}: target speed = its speed + (gap - safe gap) / {GAP_CLOSING_TIME:g} s = "
-                 f"{lead.speed:.1f} + ({gap_of(lead):.1f} - {safe:.1f}) / {GAP_CLOSING_TIME:g} = {target:.1f} m/s, "
-                 f"below my desired speed {cruise:.1f} m/s.")
         up = f"Speed up to {target:.1f} m/s to close up on {lead.id} towards my safe gap."
         down = f"Slow down to {target:.1f} m/s, the speed that keeps my safe gap to {lead.id}."
         keep = f"Follow {lead.id} at a steady speed."
     else:
         if lead is None:
             rb.check(f"No leader ahead: target speed = my desired speed {cruise:.1f} m/s.")
-        else:
-            free = lead.speed + (gap_of(lead) - safe) / GAP_CLOSING_TIME
-            rb.check(f"{lead.id} does not limit me: {lead.speed:.1f} + ({gap_of(lead):.1f} - {safe:.1f}) / "
-                     f"{GAP_CLOSING_TIME:g} = {free:.1f} m/s >= my desired speed {cruise:.1f} m/s, the target.")
         up = f"{'Free road ahead' if lead is None else 'Enough room ahead'}: accelerate to my desired speed "              f"{cruise:.1f} m/s."
         down = f"Above my desired speed: slow down to {cruise:.1f} m/s."
         keep = "Keep the current speed in lane."

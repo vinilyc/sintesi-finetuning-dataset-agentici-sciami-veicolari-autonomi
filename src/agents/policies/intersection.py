@@ -31,8 +31,9 @@ from src.agents.policies.common import (
     safe_gap,
     stop_speed,
 )
-from src.agents.reasoning import ReasoningBuilder, assess_risk, name_list
+from src.agents.reasoning import MAX_NAMES, ReasoningBuilder, assess_risk, name_list
 from src.agents.schema import (
+    Action,
     AgentDescriptor,
     Maneuver,
     NeighborObservation,
@@ -53,6 +54,7 @@ _OUT = {"N": 1, "E": 3, "S": 5, "W": 7}
 ETA_MARGIN = 1.0  # [s] ETAs closer than this are a tie
 CLAIM_TTL = 1.5  # [s]
 STARVATION_WAIT = 5.0  # [s] vehicles stopped longer than this gain priority
+FULL_LINES = 1  # conflicting claims of each kind written in full before grouping by rule (answer length)
 DEADLOCK_WAIT = 8.0  # [s]
 LEGACY_RANGE = 50.0  # [m] from the junction centre
 CLAIM_HISTORY = 6  # own past claims kept to match the epoch of the received ones
@@ -96,6 +98,66 @@ def movements_conflict(a: tuple[str, str], b: tuple[str, str]) -> bool:
         return True
     p, q = _IN[a[0]], _OUT[a[1]]
     return _on_arc(p, q, _IN[b[0]]) != _on_arc(p, q, _OUT[b[1]])
+
+
+def side_of(me: tuple[str, str], point: int) -> str:
+    """Side of my path (the chord from my entry to my exit) on which an end-point lies, as seen by the driver.
+
+    End-points run clockwise N-in, N-out, E-in, ..., W-out; with right-hand traffic the clockwise arc from my
+    entry to my exit is on my left (from N to S, heading south: the arm E)."""
+    return "left" if _on_arc(_IN[me[0]], _OUT[me[1]], point) else "right"
+
+
+def side_map(me: tuple[str, str]) -> str:
+    """The end-points on each side of my path, by arm (both lanes of an arm on one side: the arm)."""
+    sides: dict[str, list[str]] = {"left": [], "right": []}
+    for arm in ARMS:
+        ends = [(k, pt) for k, pt in (("entry", _IN[arm]), ("exit", _OUT[arm]))
+                if pt not in (_IN[me[0]], _OUT[me[1]])]
+        where = {k: side_of(me, pt) for k, pt in ends}
+        if len(ends) == 2 and where["entry"] == where["exit"]:
+            sides[where["entry"]].append(f"arm {arm}")
+        else:
+            for k, _ in ends:
+                sides[where[k]].append(f"{k} {arm}")
+    left = ", ".join(sides["left"]) or "nothing"
+    right = ", ".join(sides["right"]) or "nothing"
+    return f"left {left}; right {right}"
+
+
+def path_relation(me: tuple[str, str], other: tuple[str, str]) -> tuple[bool, str]:
+    """Whether ``other`` conflicts with my path, and why in terms of the sides of my path (= movements_conflict)."""
+    if other[0] == me[0]:
+        return False, f"my own arm {me[0]}: lane order"
+    if other[1] == me[1]:
+        return True, f"merges: also exits to {me[1]}"
+    a, b = side_of(me, _IN[other[0]]), side_of(me, _OUT[other[1]])
+    if a == b:
+        return False, f"{other[0]} and {other[1]} both on my {a}"
+    return True, f"crosses: my {a} to my {b}"
+
+
+# my priority over several vehicles for the same rule: one sentence for all of them
+# (key of the full sentence, text for several vehicles, text for one)
+_RULE_GROUPS = (
+    ("I am already committed", "I am already committed", "I am already committed"),
+    ("I am an emergency vehicle", "I am an emergency vehicle", "I am an emergency vehicle"),
+    ("(anti-starvation rule)", f"I have been waiting for at least {STARVATION_WAIT:g}s and none of them has",
+     f"I have been waiting for at least {STARVATION_WAIT:g}s and it has not"),
+    ("I have been waiting longer", "I have been waiting longer than each of them",
+     "I have been waiting longer than it"),
+    ("I arrive first", f"each arrives more than {ETA_MARGIN:g}s after me",
+     f"it arrives more than {ETA_MARGIN:g}s after me"),
+)
+_THEIR_GROUPS = (  # the same for the vehicles that go before me
+    ("it is already committed to crossing", "each is already committed to crossing",
+     "it is already committed to crossing"),
+    ("(anti-starvation rule)", f"each has been waiting for at least {STARVATION_WAIT:g}s and I have not",
+     f"it has been waiting for at least {STARVATION_WAIT:g}s and I have not"),
+    ("it has been waiting longer", "each has been waiting longer than me", "it has been waiting longer than me"),
+    ("it arrives first", f"each arrives more than {ETA_MARGIN:g}s before me",
+     f"it arrives more than {ETA_MARGIN:g}s before me"),
+)
 
 
 def _number(x: object) -> bool:
@@ -143,7 +205,7 @@ class Claim:
     def movement(self) -> tuple[str, str]:
         return self.origin, self.destination
 
-    def describe(self) -> str:
+    def describe(self, relation: str | None = None) -> str:
         tags = [f"{self.origin}->{self.destination}", f"ETA {self.eta:.1f}s"]
         if self.committed:
             tags.append("committed")
@@ -151,7 +213,8 @@ class Claim:
             tags.append("emergency")
         if self.waited >= STARVATION_WAIT:
             tags.append(f"waiting {self.waited:.0f}s")
-        return f"{self.vehicle} ({', '.join(tags)})"
+        rel = f"; {relation}" if relation else ""
+        return f"{self.vehicle} ({', '.join(tags)}{rel})"
 
 
 def has_priority(other: Claim, me: Claim, mine: str = "mine") -> tuple[bool, str]:
@@ -207,6 +270,8 @@ class IntersectionAgent(VehicleAgent):
         self.zone = coordination_zone
         self._sent_claims: dict[float, Claim] = {}  # broadcast time -> own claim
         self._last_decision: float | None = None
+        # commitment and release before the current reasoning: (committed, committed_at, cleared)
+        self._before: tuple[bool, float | None, bool] = (False, None, False)
 
     def belief_facts(self, p: Perception) -> dict:
         facts = self.memory.facts
@@ -226,7 +291,50 @@ class IntersectionAgent(VehicleAgent):
     def movement(self) -> tuple[str, str]:
         return self.origin, self.destination
 
+    def adopt(self, action: Action) -> None:
+        """The executed action replaced the expert's: commitment, release and own-claim history follow its messages.
+
+        Without this, a commitment decided by the expert (the label) would stay in memory while the
+        vehicle executed, say, a stop, and the next prompt would show ``committed=True`` for a
+        commitment that never happened.  Likewise the release: the expert marks the claim as cleared
+        when it labels the release once, so a model that did not send it would never be asked again
+        and the other vehicles would only see the claim expire.
+        """
+        facts = self.memory.facts
+        was, was_at, was_cleared = self._before
+        released = any(m.topic == Topic.CROSSING and m.content.get("status") == "cleared" for m in action.messages)
+        if released or was_cleared:
+            facts["cleared"] = True
+        else:
+            facts.pop("cleared", None)
+        self._sent_claims.pop(round(self.now, 2), None)  # the claim the expert would have broadcast now
+        claims = [m.content for m in action.messages
+                  if m.topic == Topic.CROSSING and m.content.get("status") != "cleared"]
+        last = claims[-1] if claims else None
+        claimed = bool(last is not None and last.get("committed"))
+        # as in _negotiate: the commitment is a fact of the coordination zone, the junction claim is not one
+        committed = was if last is None or last.get("status") == "crossing" else claimed
+        if committed:
+            facts["committed"] = True
+        else:
+            facts.pop("committed", None)
+        # as in _claim: the time of the first committed claim broadcast
+        if committed or claimed:
+            facts["committed_at"] = was_at if was_at is not None else round(self.now, 2)
+        elif was_at is not None:
+            facts["committed_at"] = was_at
+        else:
+            facts.pop("committed_at", None)
+        if last is not None and well_formed_claim(last):
+            c = last
+            self._sent_claims[round(self.now, 2)] = Claim(
+                self.id, self.origin, self.destination, float(c["eta"]), bool(c["committed"]),
+                self.profile.emergency, float(c["speed"]), float(c.get("waited", 0.0) or 0.0),
+                facts.get("committed_at") if c["committed"] else None)
+
     def reason(self, p: Perception) -> Reasoning:
+        facts = self.memory.facts
+        self._before = (bool(facts.get("committed", False)), facts.get("committed_at"), bool(facts.get("cleared", False)))
         rb = ReasoningBuilder()
         segment = p.road.extras.get("segment", "approach")
         turn = turn_of(self.origin, self.destination)
@@ -345,29 +453,74 @@ class IntersectionAgent(VehicleAgent):
             f"accelerating up to {cruise:.1f} m/s). "
             f"Active crossing claims: {len(claims)}, of which {len(conflicting)} conflict with my path."
         )
+        if claims:
+            # which claims conflict, and why: the sides of my path (the model cannot see movements_conflict)
+            rb.observe(f"My path {self.origin}->{self.destination}: {side_map(me.movement)}. A path from one side "
+                       f"to the other, or also exiting to {self.destination}, conflicts with mine.")
+            crossing_ids = {c.vehicle for c in conflicting}
+            free = sorted((c for c in claims.values() if c.vehicle not in crossing_ids and c.origin != self.origin),
+                          key=lambda c: (c.eta, c.vehicle))
+            own = sum(c.origin == self.origin for c in claims.values())
+            parts = [f"{c.vehicle} ({path_relation(me.movement, c.movement)[1]})" for c in free[:MAX_NAMES]]
+            if len(free) > MAX_NAMES:
+                parts.append(f"{len(free) - MAX_NAMES} more")
+            if own:
+                parts.append(f"{own} from my own arm {self.origin} (lane order)")
+            if parts:
+                rb.observe(f"Not conflicting: {', '.join(parts)}.")
 
         blockers: list[str] = []
         stopped_blockers = True
         claim_blockers: list[str] = []
         commit_zone = d < v**2 / (2 * MAX_DECEL) + 2.0
+        # conflicting claims that go before me / that I go before / that I should go before but whose latest
+        # claim is missing: the first FULL_LINES of each kind are written in full, the others grouped by rule, one
+        # sentence per rule (shorter answers in dense traffic; entries (None, why) are written, (claim, why)
+        # deferred).  The V2V loss is said once, after them.
+        lists: dict[str, list[tuple[Claim | None, str]]] = {"before": [], "after": [], "stale": []}
+        full = {"before": "{c} goes before me: {why}.", "after": "I go before {c}: {why}.",
+                "stale": "I should go before {c}: {why}."}
+        stale_ids: list[str] = []
         for c in sorted(conflicting, key=lambda c: c.eta):
             sent = crossing[c.vehicle].timestamp
             # same-epoch comparison: my claim broadcast when this one was sent (if any)
             mine = self._sent_claims.get(round(sent, 2), me)
             first, why = has_priority(c, mine, "mine" if mine is me else f"mine at t={sent:.1f}s")
             stale = self._last_decision is not None and sent < self._last_decision - 1e-3
+            kind = "before" if first else "after"
             if not first and stale and commit_zone and not me.committed:
-                first = True
-                rb.infer(f"I should go before {c.describe()}: {why}; but its latest claim is missing (V2V loss): "
-                         "I wait for fresh information before committing.")
-            elif first:
-                rb.infer(f"{c.describe()} goes before me: {why}.")
+                first, kind = True, "stale"
+                stale_ids.append(c.vehicle)
+            groups = _THEIR_GROUPS if kind == "before" else _RULE_GROUPS
+            written = [w for w in lists[kind] if w[0] is None]
+            if len(written) < FULL_LINES or not any(key in why for key, _, _ in groups):
+                rb.infer(full[kind].format(c=c.describe(path_relation(me.movement, c.movement)[1]), why=why))
+                lists[kind].append((None, why))
             else:
-                rb.infer(f"I go before {c.describe()}: {why}.")
+                lists[kind].append((c, why))
             if first:
                 blockers.append(c.vehicle)
                 claim_blockers.append(c.vehicle)
                 stopped_blockers &= c.speed < 0.5 and not c.committed
+
+        lead_ins = {"before": "Also before me:", "after": "I also go before", "stale": "I should also go before"}
+        for kind, deferred in lists.items():
+            later = [(c, why) for c, why in deferred if c is not None]
+            for key, several, one in _THEIR_GROUPS if kind == "before" else _RULE_GROUPS:
+                group = [c for c, why in later if key in why]
+                if not group:
+                    continue
+                names = [f"{c.vehicle} (ETA {c.eta:.1f}s)" for c in group[:MAX_NAMES]]
+                if len(group) > MAX_NAMES:
+                    names.append(f"{len(group) - MAX_NAMES} more")
+                if len(group) == 1:
+                    rb.infer(f"{lead_ins[kind]} {names[0]}, conflicting with my path: {one}.")
+                else:
+                    rb.infer(f"{lead_ins[kind]} {', '.join(names)}, all conflicting with my path: {several}.")
+        if stale_ids:
+            many = len(stale_ids) > 1
+            rb.infer(f"The latest claim{'s' if many else ''} of {name_list(stale_ids)} {'are' if many else 'is'} "
+                     "missing (V2V loss): I wait for fresh information before committing.")
 
         for n, arm, eta, inside in self._unannounced(p, set(claims) | released):
             if inside:
@@ -419,9 +572,17 @@ class IntersectionAgent(VehicleAgent):
             note = "Already committed: clear the intersection as fast as possible."
         rb.option(Maneuver.PROCEED, target, 9, feasible=clear, note=note)
         who = name_list(blockers) if blockers else "conflicting traffic"
+        decel = self.profile.comfort_decel
+        ready = round(stop_speed(d, decel, margin=1.0), 2)  # as the option rounds its target: same digits
+        yield_target = round(min(cruise, ready), 2)
+        if not clear and not (blockers and d < 6.0):
+            # yielding: the target is computed, not my current speed (the speed from which I stop 1 m before
+            # the line)
+            rb.check(f"Yield speed: sqrt(2 x {decel:g} x ({d:.2f} - 1)) = {ready:.1f} m/s stops me 1 m before the "
+                     f"line; target = min({cruise:.1f}, {ready:.1f}) = {yield_target:.1f} m/s (now {v:.1f} m/s).")
         rb.option(
             Maneuver.YIELD,
-            min(cruise, stop_speed(d, self.profile.comfort_decel, margin=1.0)),
+            yield_target,
             6,
             note=f"Approach ready to stop at the line and let {who} cross first.",
         )

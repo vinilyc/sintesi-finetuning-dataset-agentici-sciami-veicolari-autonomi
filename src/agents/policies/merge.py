@@ -40,6 +40,7 @@ from src.agents.policies.common import (
 )
 from src.agents.reasoning import ReasoningBuilder, assess_risk
 from src.agents.schema import (
+    Action,
     AgentProfile,
     DrivingStyle,
     Maneuver,
@@ -119,6 +120,11 @@ class MergeAgent(VehicleAgent):
         }
 
     def reason(self, p: Perception) -> Reasoning:
+        facts = self.memory.facts
+        # the decision-dependent state before the expert decides, for adopt()
+        self._before = (facts.get("intent_sent"), facts.get("intent_at"), set(facts.get("answered", ())),
+                        facts.get("yielding_to"))
+        self._promised = None  # merger the expert promises a gap to at this step
         rb = ReasoningBuilder()
         segment = p.road.extras.get("segment", "road")
         rb.observe(describe_ego(p, f"on the {segment} segment"))
@@ -138,6 +144,45 @@ class MergeAgent(VehicleAgent):
                 rb.recall("My merge is complete: from now on I drive as a mainline vehicle.")
         self._mainline(p, rb, cruise)
         return rb.decide()
+
+    def adopt(self, action: Action) -> None:
+        """The executed action replaced the expert's: beacon, answered requests and promise follow its messages.
+
+        The expert reasons as if its own messages were sent: a beacon resets the beacon timer, a reply marks
+        the request as answered and an acceptance promises a gap.  Without this a model that stays silent
+        would never beacon again (the timer says it just did), would leave requests unanswered for good and
+        would show a promise it never made.  The changes driven by perception (a promise that is over, the
+        end of the merge) are kept.
+        """
+        before = getattr(self, "_before", None)
+        if before is None:  # adopt without a decision of the expert in this step: nothing to undo
+            return
+        facts = self.memory.facts
+        intent_sent, intent_at, answered, yielding = before
+        if any(m.topic == Topic.STATE and m.content.get("intent") == "merge" for m in action.messages):
+            facts["intent_sent"], facts["intent_at"] = True, self.now
+        else:
+            for key, value in (("intent_sent", intent_sent), ("intent_at", intent_at)):
+                if value is None:
+                    facts.pop(key, None)
+                else:
+                    facts[key] = value
+        replies = self.replies(action, Topic.MERGE_GAP)
+        if "answered" in facts or answered or replies:
+            facts["answered"] = answered | set(replies)
+        accepted = [sender for sender, perf in replies.values() if perf == Performative.ACCEPT]
+        post = facts.get("yielding_to")  # after the expert's reasoning
+        if accepted:
+            sender = accepted[-1]
+            # the expert accepted the same request and dropped the promise in this step (the merger had already
+            # merged or left): that is perception, keep it
+            if not (sender == self._promised and (post is None or post[0] != sender)):
+                facts["yielding_to"] = (sender, self.now + YIELD_DURATION)
+        elif self._promised is not None:  # the expert's promise of this step was not made
+            if yielding is None or yielding[1] < self.now:  # no promise before, or one the expert would drop now
+                facts.pop("yielding_to", None)
+            else:
+                facts["yielding_to"] = yielding
 
     # -- merging vehicle -------------------------------------------------- #
 
@@ -322,6 +367,7 @@ class MergeAgent(VehicleAgent):
                 plan = "change_lane_left" if left_free else "open_gap"
                 self.send(Performative.ACCEPT, Topic.MERGE_GAP, {"plan": plan}, req.sender, req.msg_id)
                 self.memory.facts["yielding_to"] = (req.sender, self.now + YIELD_DURATION)
+                self._promised = req.sender
                 rb.communicate(f"{req.sender} requested a gap to merge: I accept and will {plan.replace('_', ' ')}.")
             else:
                 self.send(
