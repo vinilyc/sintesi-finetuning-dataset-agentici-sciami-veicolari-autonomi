@@ -87,3 +87,14 @@ def test_recording_gives_back_the_variant(tmp_path):
     rec = Recording.load(recorded.trace_path.parent)
     assert rec.driver == "model"
     assert rec.scenario().variant == recorded.metadata.variant.copy()
+
+
+@pytest.mark.parametrize("edge_cases", [(), ("speed_limit_drop",), ("join_request",)])
+def test_convoy_recording_gives_back_its_variant(edge_cases):
+    """The convoy variant holds tuples (speed schedule) that the JSON metadata turns into lists: still the same."""
+    config = load_config("adaptive_convoy")
+    scenario = create_scenario(config, 20000, edge_cases, random_edge_cases=False)
+    metadata = {"episode_id": "e", "seed": 20000, "config": json.loads(config.model_dump_json()),
+                "variant": json.loads(json.dumps(scenario.variant))}
+    rec = Recording(None, metadata, None)
+    assert json.loads(json.dumps(rec.scenario().variant)) == metadata["variant"]

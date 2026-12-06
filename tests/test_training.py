@@ -145,6 +145,58 @@ def test_reply_to_a_received_request_is_valid(rng):
     assert action.messages[0].in_reply_to == "main_1#7"
 
 
+def test_reply_to_another_vehicle_than_the_requester_is_invalid(rng):
+    request = message("main_1", Performative.REQUEST, Topic.MERGE_GAP, receiver="ramp_0", msg_id="main_1#7")
+    agent, _ = _merge_record(rng, inbox=[request])
+    reply = {"to": "main_2", "performative": "reject", "topic": "merge_gap", "in_reply_to": "main_1#7"}
+    with pytest.raises(ValueError, match="not to its sender"):
+        parse_decision(_answer("stop", 0.0, [reply]), agent)
+
+
+@pytest.mark.parametrize("message_", [
+    {"to": None, "performative": "inform", "topic": "platoon", "content": {"platoon_id": "P0", "members": ["a"]}},
+    {"to": None, "performative": "inform", "topic": "platoon", "content": {"speed": "fast", "x": 1.0, "y": 2.0}},
+    {"to": None, "performative": "inform", "topic": "state", "content": {"intent": "merge", "x": "40", "speed": 20.0}},
+    {"to": None, "performative": "warn", "topic": "hazard", "content": {"recommended_speed": "slow"}},
+])
+def test_messages_without_what_the_receivers_read_are_invalid(rng, message_):
+    """A malformed message would make the receiving expert fail and end the episode: the answer is invalid."""
+    agent, record = _merge_record(rng)
+    controller = LearnedController(lambda convs: [_answer("maintain_speed", 20.0, [message_])])
+    [action] = controller.decide([(agent, record)])
+    assert action == record.action and controller.steps[0].intervention == "invalid"
+    assert "content" in controller.steps[0].error
+
+
+def test_join_acceptance_needs_the_joiner_in_the_member_list(rng):
+    from src.agents.schema import V2VMessage
+    from src.training.controller import check_content
+
+    def accept(members):
+        return V2VMessage(msg_id="ag_pl_0#1", sender="ag_pl_0", receiver="ag_join_0", performative=Performative.ACCEPT,
+                          topic=Topic.PLATOON_JOIN, timestamp=1.0, in_reply_to="ag_join_0#1",
+                          content={"platoon_id": "P0", **({} if members is None else {"members": members})})
+    check_content(accept(["ag_pl_0", "ag_join_0"]))
+    for members in (None, ["ag_pl_0"], ["ag_join_0", "ag_pl_0"], "ag_pl_0,ag_join_0"):
+        with pytest.raises(ValueError):
+            check_content(accept(members))
+
+
+def test_shield_leaves_the_expert_maneuver_alone(rng):
+    """Under critical risk the expert itself may not brake (e.g. clearing the junction): the same answer is the
+    expert's, not an intervention."""
+    agent, record = _merge_record(rng)
+    critical = record.model_copy(deep=True)
+    critical.reasoning.risk.level = RiskLevel.CRITICAL
+    critical.action = critical.action.model_copy(update={"maneuver": Maneuver.MAINTAIN_SPEED})
+    controller = LearnedController(lambda convs: [_answer("maintain_speed", 20.0)])
+    controller.decide([(agent, critical)])
+    assert controller.steps[0].intervention is None
+    controller = LearnedController(lambda convs: [_answer("accelerate", 20.0)])
+    controller.decide([(agent, critical)])
+    assert controller.steps[0].intervention == "safety"
+
+
 def test_shield_overrides_a_non_braking_answer_in_a_critical_situation(rng):
     agent, record = _merge_record(rng)
     critical = record.model_copy(deep=True)

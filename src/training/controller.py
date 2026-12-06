@@ -16,6 +16,7 @@ Every decision is logged in ``learner.jsonl``, aligned line by line with the
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -86,19 +87,73 @@ def parse_decision(text: str | None, agent: VehicleAgent) -> tuple[dict[str, Any
             )
         except (ValueError, ValidationError) as exc:
             raise ValueError(f"invalid message: {exc}") from exc
-        if msg.in_reply_to is not None and msg.in_reply_to not in agent.memory.requests:
-            raise ValueError(f"reply to unknown request {msg.in_reply_to}")
+        if msg.in_reply_to is not None:
+            request = agent.memory.requests.get(msg.in_reply_to)
+            if request is None:
+                raise ValueError(f"reply to unknown request {msg.in_reply_to}")
+            if msg.receiver != request.sender:
+                raise ValueError(f"reply to {msg.in_reply_to} addressed to {msg.receiver}, not to its sender "
+                                 f"{request.sender}")
+        check_content(msg)
         messages.append(msg)
     action = Action(maneuver=maneuver, target_speed=None if speed is None else float(speed),
                     lane_change=LANE_CHANGE_OF.get(maneuver, 0), messages=messages)
     return decision, action
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _ids(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def check_content(msg: V2VMessage) -> None:
+    """Raise ValueError if the content of a model message lacks what the receiving expert policies read.
+
+    The experts read some fields of the messages they receive directly (a follower the speed and position
+    in the platoon state, a joiner the member list of the acceptance, a mainline vehicle the position of a
+    merge beacon).  The experts always write them; a model may not, and a malformed message would make the
+    receiver fail and end the episode.  Such an answer is invalid like any other protocol violation.
+    Crossing claims are not checked here: their receivers discard the claims they cannot use
+    (``well_formed_claim``).
+    """
+    c = msg.content
+    topic, performative = msg.topic, msg.performative
+    problem = None
+    if topic == Topic.PLATOON and performative == Performative.INFORM:
+        if not all(_number(c.get(k)) for k in ("speed", "x", "y")):
+            problem = "a platoon state needs numeric speed, x and y"
+        elif "accel" in c and not _number(c["accel"]):
+            problem = "accel must be a number"
+        elif "members" in c and not _ids(c["members"]):
+            problem = "members must be a list of vehicle ids"
+    elif topic == Topic.PLATOON_JOIN and performative == Performative.ACCEPT:
+        if not _ids(c.get("members")) or msg.receiver not in c["members"] or c["members"].index(msg.receiver) == 0:
+            problem = "an acceptance needs the member list with the joiner behind the leader"
+    elif topic == Topic.HAZARD:
+        bad = [k for k in ("speed", "recommended_speed", "obstacle_speed") if k in c and not _number(c[k])]
+        if bad:
+            problem = f"{', '.join(bad)} must be numbers"
+    elif topic == Topic.STATE and c.get("intent") == "merge":
+        if not all(_number(c.get(k)) for k in ("x", "speed")):
+            problem = "a merge beacon needs numeric x and speed"
+        elif c.get("distance_to_lane_end") is not None and not _number(c["distance_to_lane_end"]):
+            problem = "distance_to_lane_end must be a number"
+    if problem is not None:
+        raise ValueError(f"invalid {performative.value}/{topic.value} content: {problem}")
+
+
 def unsafe(expert: DecisionStep, action: Action) -> bool:
-    """Critical situation (emergency brake or critical risk for the expert) and the model does not brake."""
+    """Critical situation (emergency brake or critical risk for the expert) and the model does not brake.
+
+    An answer with the expert's own maneuver is not overridden: the expert itself may proceed under critical
+    risk (e.g. a committed vehicle clearing the junction), and counting it would inflate the intervention rate.
+    """
     critical = (expert.action.maneuver == Maneuver.EMERGENCY_BRAKE
                 or expert.reasoning.risk.level == RiskLevel.CRITICAL)
-    return critical and action.maneuver not in BRAKING
+    return critical and action.maneuver not in BRAKING and action.maneuver != expert.action.maneuver
 
 
 class LearnedController:
@@ -138,6 +193,7 @@ class LearnedController:
 def execute(agent: VehicleAgent, record: DecisionStep, action: Action) -> Action:
     """The model's action replaces the expert's: its messages are sent instead of the expert's."""
     agent.retract(record.action)  # forget the expert's requests, send the model's with real ids
+    agent.adopt(action)  # and the expert's decision-dependent state (e.g. an intersection commitment)
     for m in action.messages:
         agent.send(m.performative, m.topic, m.content, m.receiver, m.in_reply_to)
     action = action.model_copy(update={"messages": agent.flush_outbox()})

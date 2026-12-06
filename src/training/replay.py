@@ -67,7 +67,8 @@ class Recording:
         variant = self.metadata["variant"]
         scenario = create_scenario(config, self.metadata["seed"], tuple(variant["edge_cases"]),
                                    random_edge_cases=False)
-        if scenario.variant != variant:
+        # compared as JSON, as it was recorded (tuples in the variant, e.g. the convoy's speed schedule, become lists)
+        if json.loads(json.dumps(scenario.variant)) != variant:
             raise ValueError(f"the scenario of {self.episode_id} no longer gives the recorded variant "
                              f"(recorded {variant}, now {scenario.variant}): the scenario code changed")
         return scenario
