@@ -41,6 +41,10 @@ class SFTSettings(_Config):
     out: str = "models/round_00"
     epochs: float = Field(1.0, gt=0)
     max_samples: int | None = Field(None, gt=0)
+    # 1.8.0: the max_samples decisions keep up to this many rows of every rare moment (data.stratified_subsample)
+    moment_quota: int | None = Field(None, gt=0)
+    scenario_shares: dict[str, float] | None = None  # with moment_quota: mix of scenarios of the decisions
+    moment_episode_share: float | None = Field(None, gt=0, le=1)  # with moment_quota: max share of one episode
     learning_rate: float = Field(2e-4, gt=0)
     batch_size: int = Field(4, gt=0)
     grad_accum: int = Field(4, gt=0)

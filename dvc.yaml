@@ -1,6 +1,7 @@
-# Dataset pipeline: generate (O3) -> build (O3) -> validate (O4); qa, qa2 (domande di addestramento) e
+# Dataset pipeline: generate (O3) -> build (O3) -> validate (O4); qa, qa2, qa3 (domande di addestramento) e
 # benchmark (benchmark di dominio, O5).
-# Modello (O5): train_phi3_v2, train_phi3_v3 (Phi-3-mini). Estensione: train -> self_improve (Qwen, congelati).
+# Modello (O5): train_phi3_r0, train_phi3_v2, train_phi3_v3, train_phi3_v4 (Phi-3-mini, congelati).
+# Estensione: train -> self_improve (Qwen, congelati).
 # Run from the activated virtual environment:  dvc repro   (or: dvc repro validate)
 stages:
   generate:
@@ -25,6 +26,7 @@ stages:
       - src/dataset/curation.py
       - src/dataset/formats.py
       - src/dataset/io.py
+      - src/dataset/moments.py
       - data/raw
     params:
       - configs/dataset.yaml:
@@ -62,6 +64,31 @@ stages:
           - qa2
     outs:
       - data/qa2
+
+  qa3:                       # qa 3.0.0 (modello v4): le righe di qa2 invariate + P8-P11 e coppie di contrasto per S2/T5
+    cmd: python scripts/build_qa.py --section qa3
+    deps:
+      - scripts/build_qa.py
+      - src/dataset/qa.py
+      - src/benchmark/questions.py
+      - src/dataset/formats.py
+      - src/dataset/io.py
+      - src/agents/schema.py
+      - src/agents/reasoning.py
+      - src/agents/base.py
+      - src/agents/policies/common.py
+      - src/agents/policies/merge.py
+      - src/agents/policies/intersection.py
+      - src/dataset/generation.py
+      - src/utils/config.py
+      - data/raw
+      - data/splits
+    params:
+      - configs/dataset.yaml:
+          - build
+          - qa3
+    outs:
+      - data/qa3
 
   validate:
     cmd: python scripts/validate_dataset.py
@@ -110,7 +137,11 @@ stages:
       - models/phi3_cot_round_00/adapter
       - models/phi3_cot_round_00/train_log.json
 
+  # v2 e v3 sono stati addestrati sul dataset 1.7.0 (data/processed/cot md5 a2b62de7, copia in
+  # data/backup/processed_1.7.0): dalla 1.8.0 i loro dati non sono più in data/processed, gli stage sono
+  # congelati (frozen) e ne versionano solo gli adapter, come il round 0.
   train_phi3_v2:
+    frozen: true
     cmd: python scripts/train_sft.py --config configs/training_phi3_v2.yaml
     deps:
       - scripts/train_sft.py
@@ -126,6 +157,7 @@ stages:
       - models/phi3_cot_v2_round_00/train_log.json
 
   train_phi3_v3:
+    frozen: true
     cmd: python scripts/train_sft.py --config configs/training_phi3_v3.yaml
     deps:
       - scripts/train_sft.py
@@ -139,6 +171,27 @@ stages:
     outs:
       - models/phi3_cot_v3_round_00/adapter
       - models/phi3_cot_v3_round_00/train_log.json
+
+  # Phi-3 v4 su qa 3.0.0 (S2/T5 con le procedure P8-P11) e sulle decisioni del dataset 1.8.0 (conflitti e
+  # velocità di cedimento nel ragionamento, quote dei momenti rari): addestrato sulla workstation, adapter da riportare
+  # sul PC. Congelato finché l'adapter non è qui, così dvc repro non lo lancia in locale; poi: dvc unfreeze
+  # train_phi3_v4 e dvc commit train_phi3_v4.
+  train_phi3_v4:
+    frozen: true
+    cmd: python scripts/train_sft.py --config configs/training_phi3_v4.yaml
+    deps:
+      - scripts/train_sft.py
+      - src/training/sft.py
+      - src/training/data.py
+      - src/training/config.py
+      - src/training/models.py
+      - src/dataset/moments.py
+      - configs/training_phi3_v4.yaml
+      - data/processed/cot/train.jsonl
+      - data/qa3/train.jsonl
+    outs:
+      - models/phi3_cot_v4_round_00/adapter
+      - models/phi3_cot_v4_round_00/train_log.json
 
   # Estensione oltre la proposta: Qwen2.5-0.5B e ciclo di auto-miglioramento in closed loop, prodotti con
   # versioni precedenti del dataset (fino alla 1.6.0). Congelati (frozen): dvc repro non li riesegue.

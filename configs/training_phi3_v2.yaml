@@ -33,7 +33,8 @@ sft:
   data: data/processed
   out: models/phi3_cot_v2_round_00
   epochs: 1
-  max_samples: 12000           # decisions (data/processed/cot, dataset 1.7.0)
+  max_samples: 12000           # decisions (dataset 1.7.0); data/processed is now 1.8.0, the 1.7.0 data are in
+                               # data/backup/processed_1.7.0 (stage train_phi3_v2 frozen)
   extra:                      # + question answering: trained types S1, S3, T1, T2 with counterfactual twins
     - {path: data/qa/train.jsonl, max_samples: 4000}
   learning_rate: 2.0e-4       # the usual QLoRA learning rate, as for the Qwen round 0

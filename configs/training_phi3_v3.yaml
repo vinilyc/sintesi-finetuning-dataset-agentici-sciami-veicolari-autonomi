@@ -28,7 +28,8 @@ sft:
   data: data/processed
   out: models/phi3_cot_v3_round_00
   epochs: 1
-  max_samples: 12000           # decisions (data/processed/cot, dataset 1.7.0), the same seeded subset as v2
+  max_samples: 12000           # decisions (dataset 1.7.0, the same seeded subset as v2); data/processed is now 1.8.0,
+                               # the 1.7.0 data are in data/backup/processed_1.7.0 (stage train_phi3_v3 frozen)
   extra:                       # + all the question answering of qa 2.0.0: S1, S3, T1, T2 (with twins) + P1-P7
     - {path: data/qa2/train.jsonl}
   learning_rate: 2.0e-4

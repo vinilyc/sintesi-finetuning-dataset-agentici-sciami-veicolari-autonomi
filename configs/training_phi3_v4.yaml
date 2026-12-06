@@ -1,0 +1,79 @@
+# O5, fourth fine-tuning of Phi-3-mini (v4), proposed after the domain benchmark of v3 (models/phi3_cot_v3_round_00):
+# v3 stayed near chance on S2 (0.22) and T5 (0.53) of the held-out types.
+# * S2 (side of a vehicle at the intersection): v3 answered with the arm of the vehicle (primitive P2) and never
+#   applied the rotation: it had learned "my arm -> arm on my right" (P1), never the inverse "arm -> side";
+# * T5 (entering the intersection within 3 s): v3 restated it as "can I cross within 3 s", computed a time
+#   instead of the distance in 3 s, and answered yes 109 times out of 149; 104 of the 150 answers are not
+#   determined by the printed fields (it depends on what the other vehicles will do).
+# -> dataset qa 3.0.0 (data/qa3, src/dataset/qa.py, reports/quality/qa3): the 9065 rows of qa2 unchanged, plus
+#   P8 (side of an arm), P9 (side of a vehicle from its crossing message), P10 (reach of the lane end in H s),
+#   P11 (actual entry within H s, only where the printed fields determine it) and contrast pairs (P9/P2, P11/P10).
+# NOTE: P9 and P11 teach the procedure of S2 and T5 on train scenes, so in v4 S2 and T5 are no longer held-out
+# types: their benchmark scores measure a trained procedure on unseen episodes and wordings.  S4, T3 and T4 stay
+# held out and remain the measure of transfer.
+# Driving (closed loop of r0 and v3 at the intersection, reports/quality/dataset_1_8/README.md): v3 still names
+# as priority vehicles whose paths do not cross its own (58% of its priority lines on seed 20000), and it yields
+# keeping its current speed (52 of the 99 high/critical-risk brakings of the expert not followed), the mechanism of
+# both collisions of r0; the rare rules (emergency vehicle, deadlock, missing claim) had 28, 10 and 92 examples in
+# v3 (reports/quality/dataset_1_8/validation.md, baseline_subset).
+# -> dataset 1.8.0 (data/processed): same decisions of the experts (all 552 030 records identical to 1.7.0 except
+#   the reasoning text), the reasoning says which claims conflict and why (sides of my path), computes the
+#   yielding speed and writes car following as target = min(...); the train split keeps the rare moments
+#   (balancing per scenario, maneuver and moment) and the 12 000 decisions give every rare moment up to 250 rows,
+#   with the scenario mix of v2/v3.
+# The decisions and the question answering both change from v3 to v4: the difference v3 -> v4 cannot be split
+# between them (one training run before the code freeze).  23 055 samples x 1 epoch: about 12.5 h on the shared L40.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v4.yaml
+version: 4.1.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/processed
+  out: models/phi3_cot_v4_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (data/processed/cot, dataset 1.8.0)
+  moment_quota: 250            # up to 250 rows of every rare (scenario, moment), then random rows (1.8.0)
+  moment_episode_share: 0.25   # at most 62 of them from one episode (emergency yield: 64% from seed 2087)
+  scenario_shares:             # the mix of the v2/v3 decisions: 3900 / 5867 / 2233 of 12 000
+    lane_merge: 0.325
+    unsignalized_intersection: 0.48892
+    adaptive_convoy: 0.18608
+  extra:                       # + all the question answering of qa 3.0.0: qa2 + P8-P11 + contrast pairs
+    - {path: data/qa3/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds for O5
+  root: runs/phi3_cot_v4
+  rounds: 0

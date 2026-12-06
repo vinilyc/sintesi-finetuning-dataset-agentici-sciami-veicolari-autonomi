@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.training.config import load_training_config  # noqa: E402
-from src.training.data import read_jsonl, subsample  # noqa: E402
+from src.training.data import read_jsonl, stratified_subsample, subsample  # noqa: E402
 from src.training.sft import train  # noqa: E402
 from src.utils.config import PROJECT_ROOT  # noqa: E402
 
@@ -37,7 +37,11 @@ def main() -> None:
     sft = cfg.sft
     path = args.samples or PROJECT_ROOT / sft.data / cfg.model.format / "train.jsonl"
     limit = args.max_samples or (None if args.samples else sft.max_samples)  # sft.max_samples is for round 0
-    samples = subsample(read_jsonl(path), limit, sft.seed)
+    if sft.moment_quota and limit and not args.samples:
+        samples = stratified_subsample(read_jsonl(path), limit, sft.seed, sft.moment_quota,
+                                       sft.scenario_shares, sft.moment_episode_share)
+    else:
+        samples = subsample(read_jsonl(path), limit, sft.seed)
     print(f"{len(samples)} samples from {path}")
     if not args.samples and sft.extra:
         for extra in sft.extra:
