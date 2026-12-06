@@ -163,25 +163,25 @@
   },
   {
     "metric": "processed.splits.train.maneuver_entropy",
-    "value": 0.8458,
+    "value": 0.8367,
     "min": 0.6,
     "passed": true
   },
   {
     "metric": "processed.splits.train.scenario_maneuver_entropy.adaptive_convoy",
-    "value": 0.6247,
+    "value": 0.5919,
     "min": 0.5,
     "passed": true
   },
   {
     "metric": "processed.splits.train.scenario_maneuver_entropy.lane_merge",
-    "value": 0.8361,
+    "value": 0.8252,
     "min": 0.5,
     "passed": true
   },
   {
     "metric": "processed.splits.train.scenario_maneuver_entropy.unsignalized_intersection",
-    "value": 0.9246,
+    "value": 0.8859,
     "min": 0.5,
     "passed": true
   },
@@ -223,7 +223,7 @@
   },
   {
     "metric": "processed.sample_tokens_estimate.p95",
-    "value": 1745.737,
+    "value": 1834.512,
     "max": 2048,
     "passed": true
   }

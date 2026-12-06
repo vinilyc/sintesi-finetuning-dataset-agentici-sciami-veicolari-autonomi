@@ -8,11 +8,11 @@
 
 | scenario | episodi | decisioni grezze | dopo riduzione ridondanza | train | val | test |
 | --- | --- | --- | --- | --- | --- | --- |
-| Convoglio adattivo | 100 | 115,076 | 55,242 | 6,941 | 7,164 | 5,813 |
-| Fusione di corsie | 100 | 234,501 | 131,617 | 11,866 | 16,169 | 11,901 |
-| Incrocio senza semaforo | 100 | 202,453 | 104,975 | 18,023 | 13,896 | 14,949 |
+| Convoglio adattivo | 100 | 115,076 | 55,242 | 8,265 | 7,164 | 5,813 |
+| Fusione di corsie | 100 | 234,501 | 131,617 | 12,857 | 16,169 | 11,901 |
+| Incrocio senza semaforo | 100 | 202,453 | 104,975 | 45,506 | 13,896 | 14,949 |
 
-Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test': 0.1} (seed 42); bilanciamento del train a 3000 campioni per (scenario, manovra).
+Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test': 0.1} (seed 42); bilanciamento del train a 3000 campioni per (scenario, manovra, momento).
 
 ## 2. Controlli (quality gate)
 
@@ -45,17 +45,17 @@ Formati: `instruct`, `cot`; split per episodio {'train': 0.8, 'val': 0.1, 'test'
 | `raw.overall.realism.implied_accel_plausible_rate` | 1 | min 0.999 | ok |
 | `raw.overall.realism.negative_lane_gaps` | 0 | max 0 | ok |
 | `raw.overall.realism.unsafe_headway_rate` | 0.0007 | max 0.02 | ok |
-| `processed.splits.train.maneuver_entropy` | 0.8458 | min 0.6 | ok |
-| `processed.splits.train.scenario_maneuver_entropy.adaptive_convoy` | 0.6247 | min 0.5 | ok |
-| `processed.splits.train.scenario_maneuver_entropy.lane_merge` | 0.8361 | min 0.5 | ok |
-| `processed.splits.train.scenario_maneuver_entropy.unsignalized_intersection` | 0.9246 | min 0.5 | ok |
+| `processed.splits.train.maneuver_entropy` | 0.8367 | min 0.6 | ok |
+| `processed.splits.train.scenario_maneuver_entropy.adaptive_convoy` | 0.5919 | min 0.5 | ok |
+| `processed.splits.train.scenario_maneuver_entropy.lane_merge` | 0.8252 | min 0.5 | ok |
+| `processed.splits.train.scenario_maneuver_entropy.unsignalized_intersection` | 0.8859 | min 0.5 | ok |
 | `processed.leakage_episodes` | 0 | max 0 | ok |
 | `processed.train_test_prompt_overlap` | 0 | max 0.0 | ok |
 | `processed.answer_parse_rate` | 1 | min 1.0 | ok |
 | `processed_by_format.instruct.answer_parse_rate` | 1 | min 1.0 | ok |
 | `processed_by_format.cot.answer_parse_rate` | 1 | min 1.0 | ok |
 | `processed.splits.train.duplicate_prompt_rate` | 0 | max 0.001 | ok |
-| `processed.sample_tokens_estimate.p95` | 1,746 | max 2048 | ok |
+| `processed.sample_tokens_estimate.p95` | 1,835 | max 2048 | ok |
 
 ## 3. Completezza
 
@@ -105,7 +105,7 @@ L'accordo decisione-esito confronta la manovra decisa con quanto osservato dopo 
 
 | split | campioni | episodi | entropia manovre | imbalance ratio | prompt duplicati |
 | --- | --- | --- | --- | --- | --- |
-| train | 36,830 | 233 | 0.8458 | 428.57 | 0 |
+| train | 66,628 | 233 | 0.8367 | 679.14 | 0 |
 | val | 37,229 | 36 | 0.7072 | 3,108 | 0 |
 | test | 32,663 | 31 | 0.7223 | 6,385 | 0 |
 
@@ -139,11 +139,11 @@ L'entropia è normalizzata sulle classi osservate (1 = perfettamente bilanciato)
 | metrica | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | totale |
 | --- | --- | --- | --- | --- |
 | `rationale_templates` | 20 | 26 | 26 | 53 |
-| `reasoning_templates` | 216 | 1,469 | 27,336 | 29,021 |
-| `reasoning_template_ratio` | 0.0019 | 0.0063 | 0.135 | 0.0526 |
+| `reasoning_templates` | 216 | 1,435 | 31,120 | 32,771 |
+| `reasoning_template_ratio` | 0.0019 | 0.0061 | 0.1537 | 0.0594 |
 | `edge_case_combinations` | 23 | 15 | 23 | 61 |
 
-Sul train (cot, campione di 20,000 risposte): distinct-1 0.005, distinct-2 0.0206, 4,729 template di risposta distinti (numeri e identificativi mascherati).
+Sul train (cot, campione di 20,000 risposte): distinct-1 0.0042, distinct-2 0.0178, 8,006 template di risposta distinti (numeri e identificativi mascherati).
 
 ## 8. Formato e separazione degli split
 
@@ -152,4 +152,4 @@ Sul train (cot, campione di 20,000 risposte): distinct-1 0.005, distinct-2 0.020
 | episodi condivisi tra split | 0 |
 | prompt del test presenti nel train | 0 |
 | risposte riconvertibili nella decisione | 1 |
-| token stimati per campione p50 / p95 / max | 912 / 1,746 / 3,232 |
+| token stimati per campione p50 / p95 / max | 979.75 / 1,835 / 2,905 |
