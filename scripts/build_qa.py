@@ -27,8 +27,9 @@ from src.utils.config import CONFIG_DIR, PROJECT_ROOT  # noqa: E402
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=CONFIG_DIR / "dataset.yaml")
-    parser.add_argument("--section", default="qa", help="section of the config: qa (version 1.0.0, model v2) or qa2 "
-                        "(2.0.0 with primitives and the restated question, model v3)")
+    parser.add_argument("--section", default="qa", help="section of the config: qa (version 1.0.0, model v2), qa2 "
+                        "(2.0.0 with primitives and the restated question, model v3) or qa3 (3.0.0 with P8-P11 and "
+                        "contrast pairs for S2/T5, model v4)")
     parser.add_argument("--out", type=Path, help="override <section>.out")
     parser.add_argument("--splits", default="train,val")
     parser.add_argument("--per-type", type=int, help="override qa.per_type (val gets a tenth)")
@@ -36,7 +37,7 @@ def main() -> None:
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     qa, build_cfg = cfg[args.section], cfg["build"]
-    extra = {k: qa[k] for k in ("per_primitive", "restate", "version") if k in qa}
+    extra = {k: qa[k] for k in ("per_primitive", "restate", "version", "counts", "contrast_share") if k in qa}
     if "types" in qa:
         extra["types"] = tuple(qa["types"])
     from transformers import AutoTokenizer
@@ -56,6 +57,8 @@ def main() -> None:
             per_type = max(4, per_type // 10)
             if kw.get("per_primitive"):
                 kw["per_primitive"] = max(4, kw["per_primitive"] // 10)
+            if kw.get("counts"):
+                kw["counts"] = {t: max(4, n // 10) for t, n in kw["counts"].items()}
         samples, manifest = build(PROJECT_ROOT / build_cfg["raw"], PROJECT_ROOT / build_cfg["splits"] / "episodes.json",
                                   split, seed=qa["seed"], per_type=per_type,
                                   counterfactual_share=qa["counterfactual_share"], max_per_agent=qa["max_per_agent"],

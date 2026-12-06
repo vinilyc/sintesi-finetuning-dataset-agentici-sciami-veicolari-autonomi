@@ -1,0 +1,827 @@
+{
+  "new": "data\\qa3",
+  "old": "data\\backup\\qa2_2.0.0",
+  "train": {
+    "rows_old": 9065,
+    "rows_new": 11058,
+    "unique_ids": true,
+    "old_rows_kept_identical": 9065,
+    "old_rows_missing_or_changed": [],
+    "rows_added": 1993,
+    "rows_removed": 0,
+    "episodes_not_in_split": [],
+    "test_episodes_used": [],
+    "benchmark_scenes_reused": 0,
+    "format_errors": {},
+    "duplicates": {
+      "identical_rows": 0,
+      "identical_prompt_and_answer": 0,
+      "added_same_text_up_to_numbers": 2,
+      "same_scene_same_type": 0,
+      "same_scene_contrast_pairs": 313,
+      "added_same_agent_type_within_3s": 15
+    },
+    "benchmark_wording": {
+      "identical": 0,
+      "max_jaccard": 0.4,
+      "jaccard_over_0.6": 0
+    },
+    "shortcuts": {
+      "P10: d / (v x H) (threshold)": 0.831,
+      "P10: distance (threshold)": 0.706,
+      "P10: distance bucket": 0.704,
+      "P10: horizon": 0.5,
+      "P10: kinematic margin reach - d (threshold, the answer by definition)": 1.0,
+      "P10: speed bucket": 0.719,
+      "P10: wording": 0.527,
+      "P11: Memory committed": 0.779,
+      "P11: d / (v x H) (threshold)": 0.992,
+      "P11: distance (threshold)": 0.777,
+      "P11: distance bucket": 0.771,
+      "P11: horizon": 0.517,
+      "P11: kinematic margin reach - d (threshold)": 0.956,
+      "P11: speed bucket": 0.675,
+      "P11: within the stopping distance d < v^2/9 + 2": 1.0,
+      "P11: wording": 0.527,
+      "P8: my arm": 0.333,
+      "P8: wording": 0.425,
+      "P9: share of ids naming the arm": 0.65,
+      "P9: my arm": 0.333,
+      "P9: side read from the id (no message)": 0.65,
+      "P9: wording": 0.452
+    },
+    "recomputation_errors": {},
+    "recomputation_examples": {},
+    "distributions_added": {
+      "P10 answer": {
+        "no": 240,
+        "yes": 240
+      },
+      "P10 horizon": {
+        "2 s": 120,
+        "3 s": 120,
+        "4 s": 120,
+        "5 s": 120
+      },
+      "P10 regime": {
+        "no-accelerating": 60,
+        "no-braking": 60,
+        "no-constant": 60,
+        "no-stopping": 60,
+        "yes-accelerating": 60,
+        "yes-braking": 60,
+        "yes-constant": 60,
+        "yes-stopping": 60
+      },
+      "P10 scenario": {
+        "lane_merge": 27,
+        "unsignalized_intersection": 453
+      },
+      "P10 wording": {
+        "If your acceleration stays": 105,
+        "Keeping your current acceleration": 128,
+        "Kinematically, is the end": 118,
+        "Purely from your speed": 129
+      },
+      "P10-contrast answer": {
+        "no": 13,
+        "yes": 142
+      },
+      "P10-contrast horizon": {
+        "2 s": 63,
+        "3 s": 92
+      },
+      "P10-contrast regime": {
+        "no-accelerating": 1,
+        "no-constant": 11,
+        "no-stopping": 1,
+        "yes-accelerating": 53,
+        "yes-braking": 6,
+        "yes-constant": 80,
+        "yes-stopping": 3
+      },
+      "P10-contrast scenario": {
+        "unsignalized_intersection": 155
+      },
+      "P10-contrast wording": {
+        "If your acceleration stays": 35,
+        "Keeping your current acceleration": 42,
+        "Kinematically, is the end": 37,
+        "Purely from your speed": 41
+      },
+      "P10/P11 contrast: reach vs entry": {
+        "reach no / entry no": 13,
+        "reach yes / entry no": 106,
+        "reach yes / entry yes": 36
+      },
+      "P11 answer": {
+        "no": 240,
+        "yes": 240
+      },
+      "P11 horizon": {
+        "2 s": 234,
+        "3 s": 246
+      },
+      "P11 rule": {
+        "no-far-short": 48,
+        "no-queue": 72,
+        "no-yield": 120,
+        "yes-committed": 134,
+        "yes-free": 106
+      },
+      "P11 wording": {
+        "Given your commitment, the": 124,
+        "Taking into account the": 111,
+        "Will your car have": 121,
+        "Within 2 seconds from": 54,
+        "Within 3 seconds from": 70
+      },
+      "P2-contrast answer": {
+        "E": 31,
+        "N": 41,
+        "S": 39,
+        "W": 47
+      },
+      "P2-contrast wording": {
+        "According to its V2V": 56,
+        "From its V2V crossing": 52,
+        "Which arm is <id>": 50
+      },
+      "P8 answer": {
+        "left": 80,
+        "opposite": 80,
+        "right": 80
+      },
+      "P8 config": {
+        "E-left": 20,
+        "E-opposite": 20,
+        "E-right": 20,
+        "N-left": 20,
+        "N-opposite": 20,
+        "N-right": 20,
+        "S-left": 20,
+        "S-opposite": 20,
+        "S-right": 20,
+        "W-left": 20,
+        "W-opposite": 20,
+        "W-right": 20
+      },
+      "P8 wording": {
+        "Approaching from E, on": 17,
+        "Approaching from N, on": 10,
+        "Approaching from S, on": 14,
+        "Approaching from W, on": 11,
+        "Arm E of the": 18,
+        "Arm N of the": 13,
+        "Arm S of the": 18,
+        "Arm W of the": 19,
+        "Taking E as your": 15,
+        "Taking N as your": 17,
+        "Taking S as your": 18,
+        "Taking W as your": 16,
+        "You come from arm": 54
+      },
+      "P9 answer": {
+        "left": 160,
+        "opposite": 160,
+        "right": 160
+      },
+      "P9 config": {
+        "E-left": 40,
+        "E-opposite": 40,
+        "E-right": 40,
+        "N-left": 40,
+        "N-opposite": 40,
+        "N-right": 40,
+        "S-left": 40,
+        "S-opposite": 40,
+        "S-right": 40,
+        "W-left": 40,
+        "W-opposite": 40,
+        "W-right": 40
+      },
+      "P9 id names the arm": {
+        "False": 168,
+        "True": 312
+      },
+      "P9 wording": {
+        "<id> has announced its": 110,
+        "Combine the arm you": 87,
+        "Relative to the arm": 97,
+        "Taking the arm you": 89,
+        "Which side of your": 97
+      }
+    },
+    "types_old": {
+      "P1": 600,
+      "P2": 600,
+      "P3": 600,
+      "P4": 600,
+      "P5": 600,
+      "P6": 600,
+      "P7": 600,
+      "S1": 1000,
+      "S3": 1290,
+      "T1": 1275,
+      "T2": 1300
+    },
+    "types_new": {
+      "P1": 600,
+      "P10": 635,
+      "P11": 480,
+      "P2": 758,
+      "P3": 600,
+      "P4": 600,
+      "P5": 600,
+      "P6": 600,
+      "P7": 600,
+      "P8": 240,
+      "P9": 480,
+      "S1": 1000,
+      "S3": 1290,
+      "T1": 1275,
+      "T2": 1300
+    },
+    "kinds_new": {
+      "original": 9880,
+      "twin": 865,
+      "contrast": 313
+    },
+    "answers_old": {
+      "P1": {
+        "N": 143,
+        "E": 182,
+        "S": 129,
+        "W": 146
+      },
+      "P2": {
+        "E": 150,
+        "W": 150,
+        "S": 150,
+        "N": 150
+      },
+      "P4": {
+        "left lane": 200,
+        "right lane": 200,
+        "my lane": 200
+      },
+      "P5": {
+        "yes": 300,
+        "no": 300
+      },
+      "P6": {
+        "25 to 50 m": 150,
+        "less than 10 m": 150,
+        "more than 50 m": 150,
+        "10 to 25 m": 150
+      },
+      "P7": {
+        "getting smaller": 200,
+        "about the same": 200,
+        "getting larger": 200
+      },
+      "S3": {
+        "0": 304,
+        "1": 391,
+        "3 or more": 261,
+        "2": 334
+      },
+      "T1": {
+        "no": 653,
+        "yes": 622
+      },
+      "T2": {
+        "less than 5 s": 345,
+        "more than 20 s": 268,
+        "5 to 10 s": 353,
+        "10 to 20 s": 334
+      }
+    }
+  },
+  "val": {
+    "rows_old": 905,
+    "rows_new": 1088,
+    "unique_ids": true,
+    "old_rows_kept_identical": 905,
+    "old_rows_missing_or_changed": [],
+    "rows_added": 183,
+    "rows_removed": 0,
+    "episodes_not_in_split": [],
+    "test_episodes_used": [],
+    "benchmark_scenes_reused": 0,
+    "format_errors": {},
+    "duplicates": {
+      "identical_rows": 0,
+      "identical_prompt_and_answer": 0,
+      "added_same_text_up_to_numbers": 0,
+      "same_scene_same_type": 0,
+      "same_scene_contrast_pairs": 31,
+      "added_same_agent_type_within_3s": 2
+    },
+    "benchmark_wording": {
+      "identical": 0,
+      "max_jaccard": 0.4,
+      "jaccard_over_0.6": 0
+    },
+    "shortcuts": {
+      "P10: d / (v x H) (threshold)": 0.875,
+      "P10: distance (threshold)": 0.75,
+      "P10: distance bucket": 0.75,
+      "P10: horizon": 0.5,
+      "P10: kinematic margin reach - d (threshold, the answer by definition)": 1.0,
+      "P10: speed bucket": 0.656,
+      "P10: wording": 0.625,
+      "P11: Memory committed": 0.771,
+      "P11: d / (v x H) (threshold)": 0.979,
+      "P11: distance (threshold)": 0.708,
+      "P11: distance bucket": 0.708,
+      "P11: horizon": 0.479,
+      "P11: kinematic margin reach - d (threshold)": 0.917,
+      "P11: speed bucket": 0.583,
+      "P11: within the stopping distance d < v^2/9 + 2": 1.0,
+      "P11: wording": 0.438,
+      "P8: my arm": 0.333,
+      "P8: wording": 0.292,
+      "P9: share of ids naming the arm": 0.583,
+      "P9: my arm": 0.333,
+      "P9: side read from the id (no message)": 0.583,
+      "P9: wording": 0.271
+    },
+    "recomputation_errors": {},
+    "recomputation_examples": {},
+    "distributions_added": {
+      "P10 answer": {
+        "no": 16,
+        "yes": 16
+      },
+      "P10 horizon": {
+        "2 s": 8,
+        "3 s": 8,
+        "4 s": 8,
+        "5 s": 8
+      },
+      "P10 regime": {
+        "no-accelerating": 4,
+        "no-braking": 4,
+        "no-constant": 4,
+        "no-stopping": 4,
+        "yes-accelerating": 4,
+        "yes-braking": 4,
+        "yes-constant": 4,
+        "yes-stopping": 4
+      },
+      "P10 scenario": {
+        "lane_merge": 1,
+        "unsignalized_intersection": 31
+      },
+      "P10 wording": {
+        "If your acceleration stays": 13,
+        "Keeping your current acceleration": 4,
+        "Kinematically, is the end": 9,
+        "Purely from your speed": 6
+      },
+      "P10-contrast answer": {
+        "no": 2,
+        "yes": 13
+      },
+      "P10-contrast horizon": {
+        "2 s": 7,
+        "3 s": 8
+      },
+      "P10-contrast regime": {
+        "no-accelerating": 1,
+        "no-constant": 1,
+        "yes-accelerating": 5,
+        "yes-constant": 8
+      },
+      "P10-contrast scenario": {
+        "unsignalized_intersection": 15
+      },
+      "P10-contrast wording": {
+        "If your acceleration stays": 3,
+        "Keeping your current acceleration": 6,
+        "Kinematically, is the end": 4,
+        "Purely from your speed": 2
+      },
+      "P10/P11 contrast: reach vs entry": {
+        "reach no / entry no": 2,
+        "reach yes / entry no": 10,
+        "reach yes / entry yes": 3
+      },
+      "P11 answer": {
+        "no": 24,
+        "yes": 24
+      },
+      "P11 horizon": {
+        "2 s": 25,
+        "3 s": 23
+      },
+      "P11 rule": {
+        "no-far-short": 5,
+        "no-queue": 7,
+        "no-yield": 12,
+        "yes-committed": 13,
+        "yes-free": 11
+      },
+      "P11 wording": {
+        "Given your commitment, the": 12,
+        "Taking into account the": 13,
+        "Will your car have": 13,
+        "Within 2 seconds from": 6,
+        "Within 3 seconds from": 4
+      },
+      "P2-contrast answer": {
+        "E": 5,
+        "N": 3,
+        "S": 3,
+        "W": 5
+      },
+      "P2-contrast wording": {
+        "According to its V2V": 5,
+        "From its V2V crossing": 2,
+        "Which arm is <id>": 9
+      },
+      "P8 answer": {
+        "left": 8,
+        "opposite": 8,
+        "right": 8
+      },
+      "P8 config": {
+        "E-left": 2,
+        "E-opposite": 2,
+        "E-right": 2,
+        "N-left": 2,
+        "N-opposite": 2,
+        "N-right": 2,
+        "S-left": 2,
+        "S-opposite": 2,
+        "S-right": 2,
+        "W-left": 2,
+        "W-opposite": 2,
+        "W-right": 2
+      },
+      "P8 wording": {
+        "Approaching from E, on": 1,
+        "Approaching from N, on": 1,
+        "Arm E of the": 1,
+        "Arm N of the": 1,
+        "Arm S of the": 1,
+        "Taking E as your": 3,
+        "Taking N as your": 2,
+        "Taking S as your": 3,
+        "Taking W as your": 2,
+        "You come from arm": 9
+      },
+      "P9 answer": {
+        "left": 16,
+        "opposite": 16,
+        "right": 16
+      },
+      "P9 config": {
+        "E-left": 4,
+        "E-opposite": 4,
+        "E-right": 4,
+        "N-left": 4,
+        "N-opposite": 4,
+        "N-right": 4,
+        "S-left": 4,
+        "S-opposite": 4,
+        "S-right": 4,
+        "W-left": 4,
+        "W-opposite": 4,
+        "W-right": 4
+      },
+      "P9 id names the arm": {
+        "False": 20,
+        "True": 28
+      },
+      "P9 wording": {
+        "<id> has announced its": 6,
+        "Combine the arm you": 14,
+        "Relative to the arm": 10,
+        "Taking the arm you": 8,
+        "Which side of your": 10
+      }
+    },
+    "types_old": {
+      "P1": 60,
+      "P2": 60,
+      "P3": 60,
+      "P4": 60,
+      "P5": 60,
+      "P6": 60,
+      "P7": 60,
+      "S1": 100,
+      "S3": 128,
+      "T1": 127,
+      "T2": 130
+    },
+    "types_new": {
+      "P1": 60,
+      "P10": 47,
+      "P11": 48,
+      "P2": 76,
+      "P3": 60,
+      "P4": 60,
+      "P5": 60,
+      "P6": 60,
+      "P7": 60,
+      "P8": 24,
+      "P9": 48,
+      "S1": 100,
+      "S3": 128,
+      "T1": 127,
+      "T2": 130
+    },
+    "kinds_new": {
+      "original": 972,
+      "twin": 85,
+      "contrast": 31
+    },
+    "answers_old": {
+      "P1": {
+        "E": 15,
+        "W": 13,
+        "S": 17,
+        "N": 15
+      },
+      "P2": {
+        "S": 15,
+        "W": 15,
+        "N": 15,
+        "E": 15
+      },
+      "P4": {
+        "left lane": 20,
+        "right lane": 20,
+        "my lane": 20
+      },
+      "P5": {
+        "no": 30,
+        "yes": 30
+      },
+      "P6": {
+        "more than 50 m": 15,
+        "25 to 50 m": 15,
+        "less than 10 m": 15,
+        "10 to 25 m": 15
+      },
+      "P7": {
+        "about the same": 20,
+        "getting smaller": 20,
+        "getting larger": 20
+      },
+      "S3": {
+        "0": 29,
+        "3 or more": 26,
+        "1": 39,
+        "2": 34
+      },
+      "T1": {
+        "yes": 65,
+        "no": 62
+      },
+      "T2": {
+        "5 to 10 s": 36,
+        "10 to 20 s": 32,
+        "more than 20 s": 26,
+        "less than 5 s": 36
+      }
+    }
+  },
+  "t5_determinability": {
+    "train 2 s": {
+      "scenes": 53082,
+      "rules": {
+        "committed": {
+          "n": 2469,
+          "share": 0.047,
+          "precision": 0.9976
+        },
+        "far-short": {
+          "n": 8030,
+          "share": 0.151,
+          "precision": 0.9996
+        },
+        "free": {
+          "n": 182,
+          "share": 0.003,
+          "precision": 0.956
+        },
+        "queue": {
+          "n": 17761,
+          "share": 0.335,
+          "precision": 1.0
+        },
+        "undetermined": {
+          "n": 24097,
+          "share": 0.454,
+          "observed_yes": 3958,
+          "observed_no": 20139
+        },
+        "yield": {
+          "n": 543,
+          "share": 0.01,
+          "precision": 0.9779
+        }
+      }
+    },
+    "train 3 s": {
+      "scenes": 52724,
+      "rules": {
+        "committed": {
+          "n": 2464,
+          "share": 0.047,
+          "precision": 0.9988
+        },
+        "far-short": {
+          "n": 4616,
+          "share": 0.088,
+          "precision": 0.9918
+        },
+        "free": {
+          "n": 181,
+          "share": 0.003,
+          "precision": 1.0
+        },
+        "queue": {
+          "n": 17591,
+          "share": 0.334,
+          "precision": 0.9999
+        },
+        "undetermined": {
+          "n": 27346,
+          "share": 0.519,
+          "observed_yes": 7204,
+          "observed_no": 20142
+        },
+        "yield": {
+          "n": 526,
+          "share": 0.01,
+          "precision": 0.9924
+        }
+      }
+    },
+    "val 2 s": {
+      "scenes": 9287,
+      "rules": {
+        "committed": {
+          "n": 396,
+          "share": 0.043,
+          "precision": 0.9975
+        },
+        "far-short": {
+          "n": 1501,
+          "share": 0.162,
+          "precision": 1.0
+        },
+        "free": {
+          "n": 18,
+          "share": 0.002,
+          "precision": 1.0
+        },
+        "queue": {
+          "n": 3225,
+          "share": 0.347,
+          "precision": 1.0
+        },
+        "undetermined": {
+          "n": 4060,
+          "share": 0.437,
+          "observed_yes": 714,
+          "observed_no": 3346
+        },
+        "yield": {
+          "n": 87,
+          "share": 0.009,
+          "precision": 0.9885
+        }
+      }
+    },
+    "val 3 s": {
+      "scenes": 9224,
+      "rules": {
+        "committed": {
+          "n": 396,
+          "share": 0.043,
+          "precision": 1.0
+        },
+        "far-short": {
+          "n": 921,
+          "share": 0.1,
+          "precision": 0.9924
+        },
+        "free": {
+          "n": 18,
+          "share": 0.002,
+          "precision": 1.0
+        },
+        "queue": {
+          "n": 3199,
+          "share": 0.347,
+          "precision": 1.0
+        },
+        "undetermined": {
+          "n": 4622,
+          "share": 0.501,
+          "observed_yes": 1269,
+          "observed_no": 3353
+        },
+        "yield": {
+          "n": 68,
+          "share": 0.007,
+          "precision": 0.9853
+        }
+      }
+    },
+    "test 2 s": {
+      "scenes": 11178,
+      "rules": {
+        "committed": {
+          "n": 374,
+          "share": 0.033,
+          "precision": 1.0
+        },
+        "far-short": {
+          "n": 1460,
+          "share": 0.131,
+          "precision": 0.9993
+        },
+        "free": {
+          "n": 13,
+          "share": 0.001,
+          "precision": 0.8462
+        },
+        "queue": {
+          "n": 4987,
+          "share": 0.446,
+          "precision": 1.0
+        },
+        "undetermined": {
+          "n": 4265,
+          "share": 0.382,
+          "observed_yes": 648,
+          "observed_no": 3617
+        },
+        "yield": {
+          "n": 79,
+          "share": 0.007,
+          "precision": 0.9747
+        }
+      }
+    },
+    "test 3 s": {
+      "scenes": 11079,
+      "rules": {
+        "committed": {
+          "n": 372,
+          "share": 0.034,
+          "precision": 1.0
+        },
+        "far-short": {
+          "n": 905,
+          "share": 0.082,
+          "precision": 0.9945
+        },
+        "free": {
+          "n": 13,
+          "share": 0.001,
+          "precision": 1.0
+        },
+        "queue": {
+          "n": 4934,
+          "share": 0.445,
+          "precision": 1.0
+        },
+        "undetermined": {
+          "n": 4785,
+          "share": 0.432,
+          "observed_yes": 1158,
+          "observed_no": 3627
+        },
+        "yield": {
+          "n": 70,
+          "share": 0.006,
+          "precision": 0.9857
+        }
+      }
+    }
+  },
+  "benchmark_t5": {
+    "questions": 150,
+    "decided_by_rules": 46,
+    "rules_correct": 46,
+    "by_rule": {
+      "committed ok": 20,
+      "far-short ok": 6,
+      "free ok": 2,
+      "queue ok": 17,
+      "yield ok": 1
+    },
+    "undetermined": 104,
+    "kinematics_correct_on_undetermined": 56,
+    "kinematics_2m_correct_on_undetermined": 62,
+    "rules_then_kinematics": 0.68,
+    "rules_then_kinematics_2m": 0.72
+  }
+}

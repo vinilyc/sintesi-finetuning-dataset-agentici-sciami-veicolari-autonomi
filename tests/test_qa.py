@@ -184,3 +184,189 @@ def test_restate_adds_only_the_question_line():
     plain, restated = qa.reasoning(r, c), qa.reasoning(r, c, restate=True)
     assert restated[1:] == plain and restated[0] == ("observe", "Asked: whether the gap to ag_a will be below its "
                                                      "safe gap in 3 s at constant speeds.")
+
+
+# --------------------------------------------------------------------------- version 3.0.0: S2/T5 operations
+
+
+def _intersection(mine="E", inbox=(), ego=None, distance=20.0, facts=None, sent=(), neighbors=(), time=10.0):
+    from src.agents.schema import BeliefState
+    r = scene(neighbors, inbox=inbox, scenario="unsignalized_intersection", ego=ego or ego_state(edge=f"in_{mine}"),
+              time=time, distance_to_junction=distance, extras={"origin": mine, "destination": "W" if mine != "W" else "E"})
+    belief = BeliefState(facts={"committed": False, "waiting_s": 0.0, **(facts or {})}, sent=list(sent))
+    return r.model_copy(update={"belief": belief})
+
+
+@pytest.mark.parametrize("mine", ["N", "E", "S", "W"])
+def test_side_of_inverts_side_map_and_matches_s2(mine):
+    for side, arm in qa.side_map(mine).items():
+        assert qa.side_of(mine, arm) == side
+        r = _approach(mine, [_claim("ag_x", arm, 4.0)])
+        assert ask(Q.s2_side, r).answer == side == ask(qa.p9_vehicle_side, r).answer
+    assert qa.side_of(mine, mine) is None
+
+
+def _approach(mine, inbox=(), segment="approach"):
+    edge = {"approach": f"in_{mine}", "exit": "out_N"}[segment]
+    return scene(inbox=inbox, scenario="unsignalized_intersection", ego=ego_state(edge=edge),
+                 extras={"origin": mine, "segment": segment})
+
+
+def test_p9_on_any_segment_anchored_to_the_arm_i_came_from():
+    """Like S2, P9 holds past the line: the reference is the arm I came from (Context origin=), not my heading.
+    P8, with both arms in the question and no message, stays on the approach lane."""
+    r = _approach("E", [_claim("ag_x", "N", 4.0)], segment="exit")
+    c = ask(qa.p9_vehicle_side, r)
+    assert c.answer == ask(Q.s2_side, r).answer == "right" and c.facts["segment"] == "exit"
+    text = qa.answer_text(qa.reasoning(r, c, restate=True), c.answer)
+    assert "the reference stays the arm I came from" in text and "seen from the arm I came in from" in text
+    assert all("came" in t or "entered" in t or "entry arm" in t for t in qa.PARAPHRASES["P9"])
+    assert ask(qa.p8_side_of_arm, r) is None
+
+
+def test_p8_answers_a_side_never_an_arm():
+    r = _approach("E")
+    for seed in range(12):
+        c = qa.reword(r, qa.p8_side_of_arm(r, random.Random(seed)), random.Random(seed), restate=True)
+        assert c.answer in qa.SIDES and set(c.options) == set(qa.SIDES)
+        assert qa.side_map("E")[c.answer] == c.facts["other_arm"] and c.cls == f"E-{c.answer}"
+        text = qa.answer_text(c.facts["reasoning"], c.answer)
+        assert "a side, not an arm" in text and text.endswith(f'{{"answer": "{c.answer}"}}</answer>')
+
+
+def test_p9_reads_the_message_field_not_the_id():
+    """ag_sync_*/ag_emergency* ids do not name the arm: the side comes from the origin of the claim."""
+    r = _approach("E", [_claim("ag_emergency_0", "N", 3.0), _claim("ag_E_2", "E", 3.0)])
+    c = ask(qa.p9_vehicle_side, r)  # the same-arm vehicle ag_E_2 has no side: never asked
+    assert c.facts["vehicle"] == "ag_emergency_0" and c.answer == "right" and not c.facts["id_names_arm"]
+    text = qa.answer_text(qa.reasoning(r, c, restate=True), c.answer)
+    assert "origin N (the message field, not the id)" in text and "Context origin=E" in text
+
+
+def test_p9_contrast_asks_the_arm_on_the_same_scene():
+    r = _approach("E", [_claim("ag_N_7", "N", 3.0)])
+    c = qa.reword(r, ask(qa.p9_vehicle_side, r), random.Random(0), restate=True)
+    t = qa._contrast_question(r, c, 7, lambda m: 10, True)
+    assert t["type"] == "P2" and t["answer"] == "N" and c.answer == "right"
+    assert t["messages"][1]["content"].split("Question:")[0] == Q.messages(r, c)[1]["content"].split("Question:")[0]
+
+
+@pytest.mark.parametrize("v,a,d,h,answer,regime", [
+    (10.0, 0.0, 25.0, 3.0, "yes", "constant"), (10.0, 0.0, 35.0, 3.0, "no", "constant"),
+    (2.0, 2.0, 12.0, 3.0, "yes", "accelerating"), (2.0, 2.0, 30.0, 5.0, "yes", "accelerating"),
+    (8.0, -4.0, 9.0, 3.0, "no", "stopping"), (8.0, -1.0, 12.5, 2.0, "yes", "braking")])
+def test_p10_reach_with_horizon_and_stop(v, a, d, h, answer, regime):
+    r = _intersection(ego=ego_state(speed=v, acceleration=a, edge="in_E"), distance=d)
+    c = qa.reach_candidate(r, h)
+    assert c.answer == answer and c.cls == f"{answer}-{regime}-{h:g}"
+    reach, stop = qa.travel(v, a, h)
+    assert c.facts["reach"] == qa.shown(reach) and (stop is None) == (c.facts["stop_time"] is None)
+    text = qa.answer_text(qa.reasoning(r, c, restate=True), c.answer)
+    assert f"within {h:g} s" in text and "not crossing anything" in text
+
+
+def test_p10_leaves_out_near_ties_rest_and_stops_at_the_horizon():
+    r = _intersection(ego=ego_state(speed=10.0, acceleration=0.0, edge="in_E"), distance=30.4)
+    assert qa.reach_candidate(r, 3.0) is None
+    rest = _intersection(ego=ego_state(speed=0.0, acceleration=0.0, edge="in_E"), distance=5.0)
+    assert qa.reach_candidate(rest, 3.0) is None  # at rest and staying so: no computation to learn
+    edge = _intersection(ego=ego_state(speed=5.99, acceleration=-2.0, edge="in_E"), distance=20.0)
+    assert qa.reach_candidate(edge, 3.0) is None  # stops at 2.995 s, printed 3.00: "before 3 s" would read false
+
+
+def test_shown_rounds_half_up_as_printed():
+    assert qa.shown(83.35) == 83.4 and qa.shown(0.125, 2) == 0.13 and qa.shown(-1.25) == -1.3
+
+
+def test_entry_evidence_rules():
+    from src.agents.schema import Performative, Topic
+    from tests.conftest import message
+    fast = ego_state(speed=10.0, acceleration=0.0, edge="in_E")
+    # committed and reaching the line: yes
+    assert qa.entry_evidence(_intersection(ego=fast, distance=20.0, facts={"committed": True}), 3.0)["rule"] == "committed"
+    # committed but short of the line: not determinable
+    assert qa.entry_evidence(_intersection(ego=fast, distance=40.0, facts={"committed": True}), 3.0) is None
+    # queued behind a stopped vehicle before the line: no
+    q = _intersection(ego=fast, distance=20.0, neighbors=[neighbor("ag_E_1", Relation.LEAD, 6.0, 0.0, ego_speed=10.0)])
+    assert qa.entry_evidence(q, 3.0)["prediction"] == "no"
+    # far short: no
+    assert qa.entry_evidence(_intersection(ego=ego_state(speed=2.0, acceleration=0.0, edge="in_E"), distance=30.0),
+                             3.0)["rule"] == "far-short"
+    # a conflicting claim with priority (ETA more than 1 s before my last claim, still approaching): yield
+    mine = message("ag_1", Performative.REQUEST, Topic.CROSSING,
+                   {"origin": "E", "destination": "W", "eta": 3.0, "committed": False, "emergency": False,
+                    "speed": 10.0, "waited": 0.0, "status": "approaching"}, t=9.5)
+    other = message("ag_N_3", Performative.REQUEST, Topic.CROSSING,
+                    {"origin": "N", "destination": "S", "eta": 1.0, "committed": False, "emergency": False,
+                     "speed": 8.0, "waited": 0.0}, t=9.9)
+    y = qa.entry_evidence(_intersection(ego=fast, distance=29.0, inbox=[other], sent=[mine]), 3.0)
+    assert y["rule"] == "yield" and y["blockers"][0]["vehicle"] == "ag_N_3" and "arrives first" in y["blockers"][0]["why"]
+    assert "its ETA 1.00 s, mine 3.00 s, 3.00 - 1.00 = 2.00 s, more than 1 s" in y["blockers"][0]["why"]
+    # within reach by 4 m: still a yield; by 5 m or more the vehicle may not stop: not determinable
+    assert qa.entry_evidence(_intersection(ego=fast, distance=26.0, inbox=[other], sent=[mine]), 3.0)["rule"] == "yield"
+    assert qa.entry_evidence(_intersection(ego=fast, distance=25.0, inbox=[other], sent=[mine]), 3.0) is None
+    # anti-starvation: the waiting time as printed (1 decimal), never re-rounded
+    hungry = other.model_copy(update={"content": {**other.content, "waited": 6.5}})
+    y = qa.entry_evidence(_intersection(ego=fast, distance=29.0, inbox=[hungry], sent=[mine]), 3.0)
+    assert y["blockers"][0]["why"] == "it has waited 6.5 s, at least 5 s, and I 0.0 s (anti-starvation rule)"
+    # the same blocker, but my claim says I am already waiting at the line: no yield label (not attributable)
+    waiting = mine.model_copy(update={"content": {**mine.content, "status": "waiting"}})
+    assert qa.entry_evidence(_intersection(ego=fast, distance=29.0, inbox=[other], sent=[waiting]), 3.0) is None
+    # a later ETA, but waiting for 6 s (anti-starvation): priority by the protocol, not by the ETA
+    starving = other.model_copy(update={"content": {**other.content, "eta": 5.0, "waited": 6.0}})
+    assert qa.entry_evidence(_intersection(ego=fast, distance=29.0, inbox=[starving], sent=[mine]), 3.0) is None
+    # the same claim, not conflicting (same exit not shared, parallel path): not determinable
+    par = message("ag_W_3", Performative.REQUEST, Topic.CROSSING,
+                  {"origin": "W", "destination": "E", "eta": 1.0, "committed": False, "emergency": False,
+                   "speed": 8.0, "waited": 0.0}, t=9.9)
+    assert qa.entry_evidence(_intersection(ego=fast, distance=29.0, inbox=[par], sent=[mine]), 3.0) is None
+
+
+def test_entry_evidence_free_path_inside_the_stopping_distance():
+    """Not committed yet, but nobody ahead or with priority and within the stopping distance: the policy commits."""
+    from src.agents.schema import Performative, Topic
+    from tests.conftest import message
+    fast = ego_state(speed=10.0, acceleration=0.0, edge="in_E")
+    mine = message("ag_1", Performative.REQUEST, Topic.CROSSING,
+                   {"origin": "E", "destination": "W", "eta": 1.0, "committed": False, "emergency": False,
+                    "speed": 10.0, "waited": 0.0, "status": "approaching"}, t=9.5)
+    f = qa.entry_evidence(_intersection(ego=fast, distance=10.0, sent=[mine]), 3.0)
+    assert f["rule"] == "free" and f["prediction"] == "yes" and f["stopping"] == qa.shown(100 / 9 + 2, 2) == 13.11
+    text = qa.answer_text(qa._entry_steps(f, "yes"), "yes")
+    assert "10.00^2 / (2 x 4.5) + 2 = 13.11 m" in text
+    # beyond the stopping distance the policy may still stop: not determinable
+    assert qa.entry_evidence(_intersection(ego=fast, distance=20.0, sent=[mine]), 3.0) is None
+    # a crossing vehicle sensed: not determinable
+    near = neighbor("ag_N_4", Relation.OTHER, 15.0, 8.0, ego_speed=10.0)
+    assert qa.entry_evidence(_intersection(ego=fast, distance=10.0, sent=[mine], neighbors=[near]), 3.0) is None
+
+
+def test_neutral_ids_rename_every_vehicle_consistently():
+    r = _approach("E", [_claim("ag_N_7", "N", 3.0), _claim("ag_sync_S", "S", 4.0)])
+    r2, mapping = qa.neutral_ids(r, random.Random(0))
+    text = r2.model_dump_json()
+    assert "ag_" not in text and set(mapping) >= {"ag_N_7", "ag_sync_S", r.agent.id}
+    assert len(set(mapping.values())) == len(mapping) and all(v.startswith("veh_") for v in mapping.values())
+    c = ask(qa.p9_vehicle_side, r2)
+    assert c.answer == qa.side_of("E", qa.latest_claims(r2)[c.facts["vehicle"]].content["origin"])
+    assert not c.facts["id_names_arm"]
+
+def test_p11_keeps_only_the_determined_and_observed_label():
+    fast = ego_state(speed=10.0, acceleration=0.0, edge="in_E")
+    r = _intersection(ego=fast, distance=20.0, facts={"committed": True})
+    inside = r.model_copy(update={"perception": r.perception.model_copy(update={
+        "road": r.perception.road.model_copy(update={"in_junction": True})})})
+    c = ask(qa.p11_entry, r, future=lambda dt: inside)
+    assert c.answer == "yes" and c.cls == "yes-committed"
+    text = qa.answer_text(qa.reasoning(r, c, restate=True), c.answer)
+    assert "entering it, not crossing it to the exit" in text and "committed=true" in text
+    # observed "no" against the rule's "yes": a rare exception, left out
+    assert ask(qa.p11_entry, r, future=lambda dt: r) is None
+
+
+def test_new_wordings_are_not_the_benchmark_ones():
+    bench = {"S2": "Seen from your approach, does", "T5": "Will you enter the intersection within the next"}
+    for tid in qa.V3_TYPES:
+        for t in qa.PARAPHRASES[tid]:
+            assert not any(b in t for b in bench.values())
+    assert list(qa.PRIMITIVE_GENERATORS)[-4:] == list(qa.V3_TYPES)  # drawn after P1-P7
