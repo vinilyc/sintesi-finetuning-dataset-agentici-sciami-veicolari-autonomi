@@ -373,7 +373,9 @@ Come leggerli:
   di cui però ha visto la procedura. Sui tipi esclusi il quadro è misto: S4 sale senza significatività
   (p = 0,42), T4 scende senza significatività (p = 0,135), **T3 scende** da 0,840 a 0,673 (p = 0,0015). Il v4
   applica ai tempi di T3 lo schema delle nuove primitive sulle distanze ("X m >= Y m: I get there"), dove il valore
-  più grande vince ([phi3_v4.md](addestramento/phi3_v4.md), §6.1). Calano di poco anche i tipi addestrati
+  più grande vince. Una sonda causale lo conferma: il v3 addestrato ancora con le sole righe P10/P11 scende su T3
+  a 0,380, lo stesso v3 con altrettanti passi sul proprio mix sale a 0,867 ([phi3_v4.md](addestramento/phi3_v4.md),
+  §6.1). Calano di poco anche i tipi addestrati
   (8 domande perse, 0 guadagnate, p = 0,008) e lane merge (p = 0,029).
 
 **Benchmark delle azioni** (600 scene fisse di test; 42 prompt dell'incrocio non entrano nel contesto per
@@ -583,7 +585,7 @@ l'esperto: +0,89 s per episodio, intervallo [−9,8; +11,6].
 - **I modelli piccoli generalizzano poco.** Ciò che non è nei dati non emerge da solo: il v2 non ha mai visto
   "quale braccio è alla mia destra" e risponde a caso. Insegnare le operazioni di base aiuta solo in parte: il v3
   sale su S4 e T3 ma non su S2 e T5, e quando il v4 impara le procedure di S2 e T5 le applica anche a T3, dove il
-  confronto ha il verso opposto.
+  confronto ha il verso opposto (trasferimento negativo, provato con una sonda causale).
 - **Pochi episodi in closed loop** per i modelli Phi-3, lenti in inferenza: le differenze piccole non sono
   rilevabili, e lo si dice con la potenza del test.
 

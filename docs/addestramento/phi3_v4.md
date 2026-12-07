@@ -265,9 +265,9 @@ dovrebbero.
 
 ## 6. Le due regressioni
 
-Le due regressioni analizzate per intero sono T3 nel benchmark di dominio e il ripiego ACC nel convoglio. Le
-attribuzioni sono prove lessicali e di esposizione, non prove causali: c'è un solo addestramento per ricetta e
-dati di guida e domande cambiano insieme.
+Le due regressioni analizzate per intero sono T3 nel benchmark di dominio e il ripiego ACC nel convoglio. C'è un
+solo addestramento per ricetta e dati di guida e domande cambiano insieme, quindi le attribuzioni sono prove
+lessicali e di esposizione. Fa eccezione T3, la cui causa è provata da una sonda separata (fine del §6.1).
 
 ### 6.1 T3: la procedura di P10/P11 applicata ai tempi
 
@@ -285,21 +285,45 @@ vince. Il v4 trasferisce lo schema sui tempi di T3, dove il valore più grande s
   ricalcolate invece di lette (6), risposte "tie" (4). In circa 15 dei 42 ci sono numeri derivati sbagliati.
 - Una parte dello 0,84 del v3 era una scorciatoia: ha risposto bene a tutti i 52 item con risposta "io" in cui non
   scriveva nessun confronto. Il v4 calcola sempre: guadagna dove arriva prima l'altro (16 dei 17 item
-  guadagnati) e perde dove il calcolo va storto. Le inversioni sui casi "io" (da 2 a 18 errori) non si attribuiscono:
-  possono venire dal ribilanciamento della 1.8.0 o dalle righe di P11 in cui passa l'altro.
+  guadagnati) e perde dove il calcolo va storto. Le inversioni sui casi "io" (da 2 a 18 errori) dall'analisi
+  lessicale non si attribuiscono; la sonda qui sotto mostra che le righe P10/P11 bastano a produrle.
 
 T4 non peggiora in modo significativo (28 contro 17, p = 0,135). Mostra però lo stesso fenomeno: il v4 sostituisce
 spesso il criterio di T4 con quello di T1, un tipo addestrato, e confronta il distacco tra 3 s con il distacco di
 sicurezza invece che con quello attuale.
 
-**Prova in corso.** I checkpoint intermedi del v4 non esistono (l'addestramento conserva solo gli ultimi 2), quindi
-la verifica causale è un esperimento separato. Due rami continuano l'adapter del v3 per un'epoca, con le
-impostazioni del v3 e lo stesso numero di passi (circa 140):
-- **sonda:** 1.115 righe P10/P11 di qa3 più 1.115 righe del mix del v3;
+**Prova causale: la sonda.** I checkpoint intermedi del v4 non esistono (l'addestramento conserva solo gli ultimi
+2), quindi la verifica è un esperimento separato. Due rami continuano l'adapter del v3 per un'epoca, con le
+impostazioni del v3 e lo stesso numero di passi (140):
+- **sonda:** le 1.115 righe P10/P11 di qa3 più 1.115 righe del mix del v3;
 - **controllo:** 2.230 righe del mix del v3.
 
-Entrambi vengono valutati su T1, T3, T4 e T5. Se T3 scende nella sonda e non nel controllo, è una prova causale
-per P10/P11; se scende in entrambi, è una deriva generale dell'addestramento. Il risultato non c'è ancora.
+Risultati sulle stesse 600 domande (T1, T3, T4, T5) per i quattro modelli:
+
+| Tipo | v3 | controllo | sonda | v4 |
+|---|---:|---:|---:|---:|
+| T1 | 0,987 | 0,973 | 0,973 | 0,967 |
+| T3 | 0,840 | **0,867** | **0,380** | 0,673 |
+| T4 | 0,687 | 0,680 | 0,673 | 0,613 |
+| T5 | 0,527 | 0,560 | 0,647 | 0,667 |
+
+- **T3 scende solo nella sonda:** rispetto al controllo perde 80 domande e ne guadagna 7 (McNemar, p < 10⁻¹⁵). Il
+  controllo resta al livello del v3 (14 contro 18, p = 0,60), quindi non è una deriva dell'addestramento.
+- **Il meccanismo è lo stesso del v4, più marcato:** "Distance in" compare in 125 risposte T3 su 150 (v4: 19,
+  controllo: 0), e le risposte con `>=` hanno accuratezza 0,23. Nella sonda P10/P11 sono metà delle righe; nel v4
+  circa il 5% (1.115 su 23.055).
+- **Anche le inversioni sui casi "io" vengono da P10/P11:** 56 errori su 75 nella sonda, 11 nel controllo. Il
+  ribilanciamento della 1.8.0 non è nella sonda e resta una possibile concausa.
+- **T4 non dipende da P10/P11:** sonda e controllo sono pari (17 contro 16, p = 1).
+- **T5 sale anche nella sonda** (0,560 → 0,647), ma da solo non è significativo (p = 0,17).
+
+È un solo run per ramo, e la dose di P10/P11 è più alta che nel v4: la sonda prova che quelle righe bastano a
+causare l'errore, non quanto pesino nel calo del v4. La correzione sarebbe nei dati, non ancora addestrata. La
+conclusione di P10/P11 dovrebbe dire che cosa confronta ("distanza percorsa 40 m, distanza dalla linea 25 m: la
+copro") invece del solo `X >= Y: I get there`; servirebbero anche righe di contrasto sui tempi, dove vince il
+valore più piccolo. Le righe di guida non confrontano mai due tempi in secondi, quindi l'effetto sulle decisioni
+in closed loop dovrebbe essere limitato. Dettagli e riproduzione: `reports/benchmark/phi3_cot_v4/analisi_T3_T4.md`
+e `scripts/build_t3_probe.py`.
 
 ### 6.2 Convoglio: il v4 inventa la perdita del V2V
 
@@ -404,7 +428,11 @@ motivo il numero di interventi dello scudo del round 0 non è confrontabile con 
 
 ## 9. Limiti
 
-- **v3 → v4 non è scomponibile** tra dati di guida e domande, e c'è un solo addestramento per ricetta.
+- **v3 → v4 non è scomponibile** tra dati di guida e domande, e c'è un solo addestramento per ricetta. L'unica
+  eccezione è il calo di T3, attribuito a P10/P11 dalla sonda (§6.1).
+- **Trasferimento negativo fra template:** una procedura insegnata con un template (P10/P11, "il valore più grande
+  vince") viene applicata a un tipo vicino con il verso opposto (T3). Con un modello piccolo, template diversi
+  devono differire anche nella forma, non solo nei numeri.
 - **Solo dati dell'esperto, niente DAgger:** gli stati che il modello visita in closed loop restano sotto-coperti.
   I seed 20000-20004 restano puliti per la valutazione.
 - **Il bilanciamento per momento sposta le frequenze a priori:** i momenti rari vengono riconosciuti ma scattano

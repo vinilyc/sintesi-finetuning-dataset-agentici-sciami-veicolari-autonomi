@@ -499,6 +499,7 @@ classDiagram
 | `train_sft.py` | `train_phi3_*`, `train` | `training/config`, `data`, `sft` |
 | `eval_benchmark.py` | — | `benchmark/scoring`; `training/config`, `data`, `evaluation`, `inference` |
 | `compare_benchmark.py` | — | `benchmark/scoring`; `training/data` |
+| `build_t3_probe.py` | — | `training/data` |
 | `serve_model.py` | — | `training/config`, `inference`, `service` |
 | `self_improve.py` | `self_improve` | `training/config`, `loop`, `report` |
 | `counterfactual.py` | — | `training/config`, `counterfactual` |

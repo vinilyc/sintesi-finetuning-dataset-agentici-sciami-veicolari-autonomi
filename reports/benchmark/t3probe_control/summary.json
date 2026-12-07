@@ -1,0 +1,185 @@
+{
+  "label": "t3probe_control",
+  "base": "microsoft/Phi-3-mini-4k-instruct",
+  "adapter": "models/t3probe_control/adapter",
+  "quantization": "none",
+  "max_new_tokens": 1024,
+  "cache_len": 4096,
+  "domain": {
+    "benchmark_version": "1.0.0",
+    "types": "T1,T3,T4,T5",
+    "questions": 600,
+    "too_long": 0,
+    "groups": {
+      "all": {
+        "n": 600,
+        "accuracy": 0.77,
+        "ci95": [
+          0.7347,
+          0.8019
+        ],
+        "parse_rate": 0.98,
+        "structure_rate": 0.9267,
+        "format_exact_rate": 0.9267,
+        "perception_fidelity": 0.9781,
+        "unknown_vehicle_rate": 0.0
+      },
+      "block:context": {
+        "n": 300,
+        "accuracy": 0.92,
+        "ci95": [
+          0.8837,
+          0.9457
+        ],
+        "parse_rate": 0.99,
+        "structure_rate": 0.9,
+        "format_exact_rate": 0.9,
+        "perception_fidelity": 0.979,
+        "unknown_vehicle_rate": 0.0
+      },
+      "block:simulation": {
+        "n": 300,
+        "accuracy": 0.62,
+        "ci95": [
+          0.5639,
+          0.6731
+        ],
+        "parse_rate": 0.97,
+        "structure_rate": 0.9533,
+        "format_exact_rate": 0.9533,
+        "perception_fidelity": 0.9772,
+        "unknown_vehicle_rate": 0.0
+      },
+      "dimension:temporal": {
+        "n": 600,
+        "accuracy": 0.77,
+        "ci95": [
+          0.7347,
+          0.8019
+        ],
+        "parse_rate": 0.98,
+        "structure_rate": 0.9267,
+        "format_exact_rate": 0.9267,
+        "perception_fidelity": 0.9781,
+        "unknown_vehicle_rate": 0.0
+      },
+      "scenario:adaptive_convoy": {
+        "n": 103,
+        "accuracy": 0.7864,
+        "ci95": [
+          0.6977,
+          0.8545
+        ],
+        "parse_rate": 0.9709,
+        "structure_rate": 0.9903,
+        "format_exact_rate": 0.9903,
+        "perception_fidelity": 0.9924,
+        "unknown_vehicle_rate": 0.0
+      },
+      "scenario:lane_merge": {
+        "n": 97,
+        "accuracy": 0.866,
+        "ci95": [
+          0.7841,
+          0.92
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "scenario:unsignalized_intersection": {
+        "n": 400,
+        "accuracy": 0.7425,
+        "ci95": [
+          0.6975,
+          0.7829
+        ],
+        "parse_rate": 0.9775,
+        "structure_rate": 0.8925,
+        "format_exact_rate": 0.8925,
+        "perception_fidelity": 0.9686,
+        "unknown_vehicle_rate": 0.0
+      },
+      "training:held_out": {
+        "n": 450,
+        "accuracy": 0.7022,
+        "ci95": [
+          0.6584,
+          0.7426
+        ],
+        "parse_rate": 0.9756,
+        "structure_rate": 0.9044,
+        "format_exact_rate": 0.9044,
+        "perception_fidelity": 0.9699,
+        "unknown_vehicle_rate": 0.0
+      },
+      "training:trained": {
+        "n": 150,
+        "accuracy": 0.9733,
+        "ci95": [
+          0.9334,
+          0.9896
+        ],
+        "parse_rate": 0.9933,
+        "structure_rate": 0.9933,
+        "format_exact_rate": 0.9933,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T1": {
+        "n": 150,
+        "accuracy": 0.9733,
+        "ci95": [
+          0.9334,
+          0.9896
+        ],
+        "parse_rate": 0.9933,
+        "structure_rate": 0.9933,
+        "format_exact_rate": 0.9933,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T3": {
+        "n": 150,
+        "accuracy": 0.8667,
+        "ci95": [
+          0.803,
+          0.912
+        ],
+        "parse_rate": 0.9867,
+        "structure_rate": 0.8067,
+        "format_exact_rate": 0.8067,
+        "perception_fidelity": 0.9537,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T4": {
+        "n": 150,
+        "accuracy": 0.68,
+        "ci95": [
+          0.6017,
+          0.7494
+        ],
+        "parse_rate": 0.9667,
+        "structure_rate": 0.9867,
+        "format_exact_rate": 0.9867,
+        "perception_fidelity": 0.9943,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T5": {
+        "n": 150,
+        "accuracy": 0.56,
+        "ci95": [
+          0.48,
+          0.637
+        ],
+        "parse_rate": 0.9733,
+        "structure_rate": 0.92,
+        "format_exact_rate": 0.92,
+        "perception_fidelity": 0.9615,
+        "unknown_vehicle_rate": 0.0
+      }
+    }
+  }
+}

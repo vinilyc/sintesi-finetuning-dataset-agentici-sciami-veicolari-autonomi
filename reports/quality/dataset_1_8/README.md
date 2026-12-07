@@ -218,8 +218,8 @@ McNemar contro il v3 in `compare_phi3_cot_v3.json`):
 | T4 | 0,687 | 0,613 | 0,14 |
 | tipi addestrati (S1, S3, T1, T2) | 0,990 | 0,977 | 0,008 |
 
-Nel v4 S2 e T5 non sono più tipi esclusi: P9 e P11 ne insegnano il procedimento. Il calo di T3 è analizzato in
-`reports/benchmark/phi3_cot_v4/analisi_T3_T4.md`.
+Nel v4 S2 e T5 non sono più tipi esclusi: P9 e P11 ne insegnano il procedimento. Il calo di T3 viene dalle righe P10/P11
+di qa3, non dai dati di guida 1.8.0: lo prova una sonda causale (`reports/benchmark/phi3_cot_v4/analisi_T3_T4.md`).
 
 Benchmark delle azioni (600 scene, analisi in `reports/benchmark/phi3_cot_v4/analisi_azioni.md`): manovra
 0,805 → 0,837, accordo completo 0,773 → 0,805; manovra all'incrocio 0,680 → 0,721, nella fusione

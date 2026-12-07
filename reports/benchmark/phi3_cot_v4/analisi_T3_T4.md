@@ -6,9 +6,10 @@ confronto appaiato è in `compare_phi3_cot_v3.json` (`scripts/compare_benchmark.
 due macchine: `src/benchmark/scoring.py` e `questions.jsonl` hanno lo stesso md5.
 
 Tra v3 e v4 cambiano insieme i dati di guida (1.7.0 → 1.8.0, più il ribilanciamento dei momenti rari) e il question
-answering (qa2 → qa3). Questa confusione era stata dichiarata prima dell'addestramento. Le attribuzioni qui sotto
-sono quindi prove lessicali e correlazioni, non prove causali. In più c'è un solo addestramento per ricetta, quindi
-la varianza tra due run non si può stimare.
+answering (qa2 → qa3). Questa confusione era stata dichiarata prima dell'addestramento, quindi le attribuzioni
+delle sezioni su T3, T4 e sui tipi addestrati sono prove lessicali e correlazioni. Per T3 la causa è stata poi
+provata con una sonda (sezione «Prova causale per T3»): sono le righe P10/P11 di qa3. C'è un solo addestramento per
+ricetta, quindi la varianza tra due run non si può stimare.
 
 ## Numeri
 
@@ -67,8 +68,10 @@ sbagliati, quindi non è solo un problema di come il confronto diventa risposta.
 non sono copiate da nessun file. Il v4 ha generalizzato la forma «Asked: …, not …», che compare in 1835 righe di
 qa3 e in nessuna di qa2 o dei dati di guida.
 
-**Inversioni sui casi in cui arrivo prima io.** Quando la risposta corretta è «io», gli errori passano da 2 a 18.
-Qui la fonte non si separa. Due candidati:
+**Inversioni sui casi in cui arrivo prima io.** Quando la risposta corretta è «io», gli errori passano da 2 a 18
+(su 75). Dalla sola analisi lessicale la fonte non si separa. La sonda (sezione seguente) indica qa3: con le
+righe P10/P11 gli errori su questi casi salgono a 56, nel controllo a 11. Il ribilanciamento della 1.8.0 non è nella
+sonda e non si può escludere come concausa. I due candidati:
 - **1.8.0:** il ribilanciamento ha aumentato le righe in cui un altro veicolo passa prima di me pur arrivando dopo
   (veicolo d'emergenza 19 → 131 righe, anti-starvation, deadlock). Nel mix del v3, «X goes before me» era
   giustificato dall'ETA 2,2 volte più spesso che da altre regole. Nel v4 il rapporto scende a circa 0,8.
@@ -81,6 +84,60 @@ risposta «io» in cui non scriveva nessun confronto. In pratica, sulla classe f
 calcolare. Il v4 invece calcola esplicitamente: guadagna sui casi in cui arriva prima l'altro (16 dei 17 item
 guadagnati) e perde dove il calcolo esplicito va storto. Le risposte del v4 sono anche più lunghe: 429 caratteri
 contro 290, 5,1 passi contro 4,0.
+
+## Prova causale per T3: la sonda
+
+I checkpoint intermedi del v4 non esistono (l'addestramento conserva solo gli ultimi due, `save_total_limit=2`).
+La verifica è quindi un esperimento separato, fatto sulla workstation il 2026-12-06. L'adapter del v3 viene
+addestrato per un'altra epoca, con le impostazioni del v3, su uno di due insiemi della stessa dimensione: stesso
+numero di passi (140) e stesso andamento del learning rate.
+- **sonda:** le 1.115 righe P10/P11 di qa3 (480 P10, 155 P10 di contrasto, 480 P11) più 1.115 righe del mix del v3;
+- **controllo:** le stesse 1.115 righe del mix del v3 più altre 1.115 dello stesso mix.
+
+Entrambi i rami sono valutati su T1 (tipo addestrato, per vedere una deriva), T3, T4 e T5. Sono 600 domande del
+benchmark di dominio; la tabella confronta i quattro modelli sulle stesse 600.
+
+| Tipo | v3 | controllo | sonda | v4 |
+|---|---:|---:|---:|---:|
+| T1 | 0,987 | 0,973 | 0,973 | 0,967 |
+| T3 | 0,840 | **0,867** | **0,380** | 0,673 |
+| T4 | 0,687 | 0,680 | 0,673 | 0,613 |
+| T5 | 0,527 | 0,560 | 0,647 | 0,667 |
+| tutte e 600 | 0,760 | 0,770 | 0,668 | 0,730 |
+
+McNemar esatti sulle stesse domande (giuste solo nel primo modello / solo nel secondo):
+
+| Confronto | T1 | T3 | T4 | T5 |
+|---|---|---|---|---|
+| controllo → sonda | 2/2, p = 1 | **80/7, p < 10⁻¹⁵** | 17/16, p = 1 | 32/45, p = 0,17 |
+| v3 → controllo | 3/1, p = 0,62 | 14/18, p = 0,60 | 19/18, p = 1 | 24/29, p = 0,58 |
+
+**T3 crolla solo con P10/P11.** Il controllo resta al livello del v3, quindi non c'è una deriva dovuta al solo
+continuare l'addestramento. La sonda invece perde 80 domande e ne guadagna 7. Sbaglia soprattutto quando arrivo
+prima io: 56 errori su 75 di quei casi, contro 11 del controllo; quando arriva prima l'altro, 37 su 75 contro 9.
+Il modo d'errore è quello visto nel v4, molto più marcato:
+
+| Risposte T3 (su 150) | v3 | controllo | sonda | v4 |
+|---|---:|---:|---:|---:|
+| con «Distance in» | 0 | 0 | 125 | 19 |
+| con «I get there» | 1 | 0 | 38 | 9 |
+| con «I reach» | 0 | 0 | 37 | 57 |
+| con `>=` | 21 | 27 | 98 | 47 |
+| accuratezza con `>=` | 0,81 | 0,81 | 0,23 | 0,40 |
+| accuratezza senza `>=` | 0,84 | 0,88 | 0,65 | 0,80 |
+
+Nella sonda le righe P10/P11 sono metà dell'insieme, nel v4 circa il 5% (1.115 su 23.055). Per questo il v4 mostra
+lo stesso schema più diluito.
+
+**T4 non dipende da P10/P11:** sonda e controllo sono pari (17 contro 16). Il calo del v4 su T4, comunque non
+significativo, va cercato altrove: nei dati di guida 1.8.0 o nelle righe P8/P9.
+
+**T5 sale anche nella sonda** (0,560 → 0,647), ma da sola la differenza non è significativa (p = 0,17). Il v4 rispetto
+al v3 sale in modo significativo (0,527 → 0,667, p = 0,031).
+
+**Limiti della sonda.** È un solo run per ramo. Continua il v3 invece di ripetere la ricetta del v4, e la dose di
+P10/P11 è molto più alta che nel v4. Prova che quelle righe bastano a causare l'errore, non quanto pesino
+esattamente nel calo del v4.
 
 ## T4: non significativo, ma con un meccanismo visibile
 
@@ -111,16 +168,19 @@ L'esposizione al template di T1 è identica in qa2 e qa3, quindi la causa non si
 
 ## Cosa si può dire nella tesi
 
-- Le primitive nuove di qa3 hanno insegnato S2 e T5, che sono saliti. Però la loro procedura si trasferisce anche su
-  un tipo vicino non addestrato, T3, dove la semantica del confronto è opposta. È un trasferimento negativo
-  documentato, e si può citare come limite dell'insegnamento per template.
-- T4 non peggiora in modo dimostrabile. Il v4 però mostra lo stesso fenomeno: il criterio di un tipo addestrato
-  (T1) prende il posto di quello richiesto.
-- Per una prova causale servirebbe un'ablazione: per esempio 1.8.0 con qa2, oppure qa3 senza P10/P11, con lo stesso
-  seed, valutata su T3. I checkpoint intermedi del v4 non ci sono (l'addestramento conserva solo gli ultimi due,
-  `save_total_limit=2`), quindi la prova in corso è una sonda: l'adapter del v3 continuato con le righe P10/P11 di qa3,
-  contro un controllo con lo stesso numero di passi sul mix del v3. Così si vede se il calo arriva insieme alle
-  righe di qa3 o è una deriva generale.
+- Le primitive nuove di qa3 hanno insegnato S2 e T5, che sono saliti. Però la procedura di P10/P11 si trasferisce
+  anche su un tipo vicino non addestrato, T3, dove la semantica del confronto è opposta. È un trasferimento
+  negativo (*negative transfer*) con prova causale: la sonda con le sole righe P10/P11 porta T3 da 0,867 a 0,380,
+  il controllo no. Si può citare come limite dell'insegnamento per template.
+- La causa sta nella forma del template: «X >= Y: I get there» usa lo stesso operatore con un verso di lettura
+  opposto a quello di T3 e lascia implicito che cosa si confronta. La correzione sarebbe nei dati: scrivere nella
+  conclusione di P10/P11 che cosa si confronta («distanza percorsa 40 m, distanza dalla linea 25 m: la copro»), e
+  aggiungere righe di contrasto sui tempi in cui vince il valore più piccolo. Non è stata addestrata: richiederebbe
+  un v5.
+- T4 non peggiora in modo dimostrabile e la sonda esclude P10/P11 come causa. Il v4 però mostra un fenomeno simile:
+  il criterio di un tipo addestrato (T1) prende il posto di quello richiesto.
+- Le righe di guida non confrontano mai due tempi in secondi, quindi l'effetto sulla guida in closed loop dovrebbe
+  essere limitato. Lo dirà la valutazione in closed loop all'incrocio.
 
 ## Riproducibilità
 
@@ -129,5 +189,8 @@ L'esposizione al template di T1 è identica in qa2 e qa3, quindi la causa non si
 - **Dati e script:** le risposte (`responses.jsonl`, `scores.jsonl`) sono file locali, esclusi dal repository per
   dimensione: si rigenerano con `scripts/eval_benchmark.py`. Gli script di classificazione sono nell'archivio
   locale dell'autore, fuori dal repository.
+- **Sonda:** i due insiemi si rigenerano identici (stesso md5) con `scripts/build_t3_probe.py`, che riporta anche i
+  comandi di addestramento e valutazione. I riepiloghi sono in `reports/benchmark/t3probe_probe` e
+  `reports/benchmark/t3probe_control` (`summary.json`, sulle 600 domande di T1, T3, T4 e T5).
 - **Limiti:** le categorie vengono da classificatori a espressioni regolari, con un margine di circa ±2 item per
   categoria.
