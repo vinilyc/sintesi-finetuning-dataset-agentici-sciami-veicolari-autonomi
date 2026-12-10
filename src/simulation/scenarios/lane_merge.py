@@ -197,6 +197,11 @@ class LaneMergeScenario(Scenario):
                 self._failed.add(vid)
         dt = self.config.simulation.step_length
         for vid, s in env.states.items():
+            if not s.lane or s.speed < 0:
+                # off the network (a teleport in progress): TraCI gives no lane and an invalid speed (-2^30), which
+                # turned the mean speed of the v4 dense-traffic episode into -593 617 m/s; teleports are counted
+                # by the task failures instead
+                continue
             groups = ("all",) if "_ramp_" in vid or "truck" in vid else ("all", "mainline")
             # time lost with respect to driving at the speed limit (as SUMO's timeLoss, without the speed factor)
             loss = dt * max(0.0, 1.0 - s.speed / env.lane_speed(s.lane)) if s.lane else 0.0
