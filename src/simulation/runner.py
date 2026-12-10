@@ -5,7 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import random
-from collections import deque
+import time
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -293,17 +294,39 @@ class EpisodeRunner:
 
     def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
                  controller: DecisionController | None = None, cosim: CoSimulation | None = None,
-                 until_finished: bool = False) -> None:
+                 until_finished: bool = False, progress_every: float | None = None) -> None:
         self.episode = Episode(scenario, output_dir, gui, controller, cosim, until_finished)
         self.episode_id = self.episode.episode_id
+        self.progress_every = progress_every
 
     def run(self) -> EpisodeResult:
         ep = self.episode
         ep.start()
+        start = time.monotonic()
+        next_report = start + self.progress_every if self.progress_every else float("inf")
         try:
             while ep.advance():
-                pass
+                if time.monotonic() >= next_report:
+                    self._report(time.monotonic() - start)
+                    next_report += self.progress_every
         except BaseException:
             ep.close()
             raise
         return ep.finish()
+
+    def _report(self, elapsed: float) -> None:
+        """Progress line of a long episode (the traces are written only at the end): printed and appended to
+        ``progress.log`` in the episode directory."""
+        ep = self.episode
+        line = (f"[{datetime.now(timezone.utc):%H:%M:%S}Z] {ep.episode_id}: wall {elapsed / 3600:.2f} h, "
+                f"sim {ep.ctx.time:.1f}/{ep.scenario.config.simulation.duration:.0f} s, "
+                f"{len(ep.records)} decisions, {len(ep.agents)} agents on the road, "
+                f"arrived {ep.stats.arrived}")
+        steps = getattr(ep.controller, "steps", None)
+        if steps:
+            kinds = Counter(s.intervention or "none" for s in steps)
+            line += ", learner " + " ".join(f"{k}={v}" for k, v in sorted(kinds.items()))
+        print(line, flush=True)
+        ep.episode_dir.mkdir(parents=True, exist_ok=True)
+        with open(ep.episode_dir / "progress.log", "a", encoding="utf-8") as f:
+            f.write(line + "\n")

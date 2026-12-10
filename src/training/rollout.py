@@ -78,6 +78,7 @@ def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
 
 
 _controller: DecisionController | None = None
+PROGRESS_EVERY = 300.0  # s of wall clock between two progress lines of an episode (a learned one can take hours)
 
 
 def _init_worker(make_controller: MakeController | None, port_slots) -> None:
@@ -91,7 +92,8 @@ def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str) 
     config.simulation.duration = duration
     scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
     start = time.perf_counter()
-    result = EpisodeRunner(scenario, out_dir, controller=_controller, until_finished=True).run()
+    result = EpisodeRunner(scenario, out_dir, controller=_controller, until_finished=True,
+                           progress_every=PROGRESS_EVERY).run()
     m = result.metadata.metrics
     entry = {
         **asdict(spec),
