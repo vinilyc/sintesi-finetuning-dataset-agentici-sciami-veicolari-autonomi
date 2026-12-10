@@ -500,6 +500,8 @@ classDiagram
 | `eval_benchmark.py` | — | `benchmark/scoring`; `training/config`, `data`, `evaluation`, `inference` |
 | `compare_benchmark.py` | — | `benchmark/scoring`; `training/data` |
 | `build_t3_probe.py` | — | `training/data` |
+| `build_regression_set.py` | — | `agents/policies/intersection`, `schema`; `training/data` |
+| `eval_regression.py` | — | `dataset/formats`; `training/config`, `data`, `inference` |
 | `serve_model.py` | — | `training/config`, `inference`, `service` |
 | `self_improve.py` | `self_improve` | `training/config`, `loop`, `report` |
 | `counterfactual.py` | — | `training/config`, `counterfactual` |
