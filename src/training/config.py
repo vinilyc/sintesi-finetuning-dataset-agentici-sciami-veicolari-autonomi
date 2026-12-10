@@ -45,6 +45,8 @@ class SFTSettings(_Config):
     moment_quota: int | None = Field(None, gt=0)
     scenario_shares: dict[str, float] | None = None  # with moment_quota: mix of scenarios of the decisions
     moment_episode_share: float | None = Field(None, gt=0, le=1)  # with moment_quota: max share of one episode
+    # with moment_quota: minimum rows per "scenario/state" (data.decision_states), e.g. the exit of the intersection
+    state_floors: dict[str, int] | None = None
     learning_rate: float = Field(2e-4, gt=0)
     batch_size: int = Field(4, gt=0)
     grad_accum: int = Field(4, gt=0)

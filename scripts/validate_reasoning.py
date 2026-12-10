@@ -200,7 +200,7 @@ def check_moments(processed: Path, config: Path | None, baseline: Path | None, t
         cfg = load_training_config(config)
         sft = cfg.sft
         sub = (stratified_subsample(rows, sft.max_samples, sft.seed, sft.moment_quota, sft.scenario_shares,
-                                    sft.moment_episode_share)
+                                    sft.moment_episode_share, sft.state_floors)
                if sft.moment_quota else subsample(rows, sft.max_samples, sft.seed))
         subsets["new"] = sub
     if baseline is not None:

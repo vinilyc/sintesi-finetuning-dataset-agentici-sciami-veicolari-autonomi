@@ -39,7 +39,7 @@ def main() -> None:
     limit = args.max_samples or (None if args.samples else sft.max_samples)  # sft.max_samples is for round 0
     if sft.moment_quota and limit and not args.samples:
         samples = stratified_subsample(read_jsonl(path), limit, sft.seed, sft.moment_quota,
-                                       sft.scenario_shares, sft.moment_episode_share)
+                                       sft.scenario_shares, sft.moment_episode_share, sft.state_floors)
     else:
         samples = subsample(read_jsonl(path), limit, sft.seed)
     print(f"{len(samples)} samples from {path}")

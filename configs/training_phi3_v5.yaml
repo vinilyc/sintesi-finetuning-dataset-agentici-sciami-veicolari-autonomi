@@ -1,0 +1,68 @@
+# O5, fifth fine-tuning of Phi-3-mini (v5): v4 with ONE change, the state floors of the decision subset.
+# Closed loop of v4 at the intersection (seed 20000, 2026-12-08): near-gridlock (time loss 3541.7 s, expert 324.9,
+# v3 on the same harness 126.6; 11 vehicles never arrived).  Diagnosis (no T3 template in any answer):
+# * vehicles already on the EXIT segment, with 12+ messages in the inbox, believed they were back in the
+#   coordination zone, invented a stop line and stopped (1066 of 1663 exit decisions; v3: 0 of 873);
+# * the subset of v4 had 474 exit rows (v3: 1026), 23 of them with 12+ messages (v3: 57), against 499 zone rows
+#   with 12+ messages (v3: 257): the moment quotas of 1.8.0 crowded out the ordinary states.
+# -> same data, quotas, scenario mix and question answering as v4; the 12 000 decisions now hold at least the
+#   v3 numbers of exit and junction rows, and 250 exit rows with a busy inbox (as a rare moment); queued rows
+#   stay at the v4 number (1241; v3 1561 does not fit in the intersection share).
+# Run: python scripts/train_sft.py --config configs/training_phi3_v5.yaml
+version: 5.0.0
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/processed
+  out: models/phi3_cot_v5_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (data/processed/cot, dataset 1.8.0)
+  moment_quota: 250            # up to 250 rows of every rare (scenario, moment), then random rows (1.8.0)
+  moment_episode_share: 0.25   # at most 62 of them from one episode (emergency yield: 64% from seed 2087)
+  state_floors:                # v5: at least these rows per state (data.decision_states), in this order
+    unsignalized_intersection/exit_busy: 250   # exit with 12+ inbox messages (257 in the split)
+    unsignalized_intersection/exit: 1026       # the v3 subset
+    unsignalized_intersection/junction: 456    # the v3 subset
+    unsignalized_intersection/queue: 1241      # kept at the v4 number (the floors above would cut it to 969)
+  scenario_shares:             # the mix of the v2/v3 decisions: 3900 / 5867 / 2233 of 12 000
+    lane_merge: 0.325
+    unsignalized_intersection: 0.48892
+    adaptive_convoy: 0.18608
+  extra:                       # + all the question answering of qa 3.0.0: qa2 + P8-P11 + contrast pairs
+    - {path: data/qa3/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds for O5
+  root: runs/phi3_cot_v5
+  rounds: 0

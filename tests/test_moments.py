@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from src.dataset.moments import MOMENTS, ROUTINE, moment_of_text, phrases
-from src.training.data import stratified_subsample, subsample
+from src.training.data import decision_states, stratified_subsample, subsample
 
 POLICY_CODE = "".join(p.read_text(encoding="utf-8") for p in (Path(__file__).resolve().parents[1] / "src" / "agents").rglob("*.py"))
 # phrases assembled at runtime from two pieces of the code
@@ -76,3 +76,35 @@ def test_stratified_subsample_rejects_quotas_above_n():
 def test_routine_is_not_a_rule_moment():
     names = [m for m, _, _ in MOMENTS]
     assert ROUTINE not in names
+
+
+def _ix_row(i: int, segment: str, inbox: int = 0, queued: bool = False, moment: str = ROUTINE) -> dict:
+    answer = "[observe] I am queued behind ag_S_1, 5.0 m ahead." if queued else "[decide] Decision: accelerate."
+    return {"id": str(i),
+            "meta": {"scenario": "unsignalized_intersection", "moment": moment, "n_messages_in": inbox},
+            "messages": [{"role": "system", "content": ""},
+                         {"role": "user", "content": f"Context: origin=S, segment={segment}, turn=straight"},
+                         {"role": "assistant", "content": answer}]}
+
+
+def test_decision_states():
+    assert decision_states(_ix_row(0, "exit")) == {"exit"}
+    assert decision_states(_ix_row(0, "exit", inbox=12)) == {"exit", "exit_busy"}
+    assert decision_states(_ix_row(0, "approach", queued=True)) == {"approach", "queue"}
+    assert decision_states({"meta": {}, "messages": [{"content": ""}, {"content": "no context"}]}) == set()
+
+
+def test_stratified_subsample_state_floors():
+    rows = [_ix_row(i, "approach", moment="ix_deadlock" if i < 300 else ROUTINE) for i in range(900)]
+    rows += [_ix_row(900 + i, "exit", inbox=12 if i < 10 else 0) for i in range(100)]
+    floors = {"unsignalized_intersection/exit_busy": 8, "unsignalized_intersection/exit": 30}
+    sub = stratified_subsample(rows, 100, seed=3, quota=60, floors=floors)
+    states = Counter(s for r in sub for s in decision_states(r))
+    assert len(sub) == 100 and len({r["id"] for r in sub}) == 100
+    assert states["exit_busy"] >= 8 and states["exit"] >= 30
+    assert Counter(r["meta"]["moment"] for r in sub)["ix_deadlock"] == 60  # the quota is untouched
+    plain = Counter(s for r in stratified_subsample(rows, 100, seed=3, quota=60) for s in decision_states(r))
+    assert plain["exit"] < 30  # without floors the quota crowds the exit rows out
+    with pytest.raises(ValueError):  # floors beyond a scenario share
+        stratified_subsample(rows, 100, seed=3, quota=60, floors=floors,
+                             shares={"unsignalized_intersection": 0.5, "lane_merge": 0.5})
