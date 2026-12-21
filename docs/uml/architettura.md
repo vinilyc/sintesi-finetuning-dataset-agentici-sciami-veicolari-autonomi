@@ -506,6 +506,8 @@ classDiagram
 | `eval_regression.py` | — | `dataset/formats`; `training/config`, `data`, `inference` |
 | `add_conflict_feature.py` | — | `training/data` |
 | `apply_v2v_cap.py` | — | `dataset/formats`; `training/data` |
+| `compare_paired.py` | — | `dataset/formats`; `training/data`; `scripts/eval_regression` |
+| `expert_share.py` | — | `training/controller` |
 | `serve_model.py` | — | `training/config`, `inference`, `service` |
 | `self_improve.py` | `self_improve` | `training/config`, `loop`, `report` |
 | `counterfactual.py` | — | `training/config`, `counterfactual` |
