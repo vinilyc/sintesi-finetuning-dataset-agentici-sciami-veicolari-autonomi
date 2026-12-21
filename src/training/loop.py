@@ -193,7 +193,7 @@ def gate(candidate: dict[str, Any], incumbent: dict[str, Any], cfg: TrainingConf
             floor = agreement_floor
         if c["agreement"] is None or c["agreement"] < floor:
             return False, f"agreement {c['agreement']} below {floor}"
-        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], kpi, g.significance_z)
+        d = paired_difference(candidate["closed_loop"], incumbent["closed_loop"], kpi)
         if d is None:
             return False, f"{kpi} per episode not measured on both benchmarks"
         better = 1.0 if higher_is_better(kpi) else -1.0  # sign that turns the difference into a gain

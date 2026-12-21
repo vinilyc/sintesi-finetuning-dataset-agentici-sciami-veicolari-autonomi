@@ -504,7 +504,7 @@ mescola il modello e la correzione):
 
 Come leggerli:
 - all'incrocio il round 0 ha 2 collisioni (arrivo simultaneo, mezzo di soccorso) e 20 agenti che non completano
-  l'attraversamento. La differenza di tempo perso con l'esperto, +479 s per episodio con intervallo [−61; +1019],
+  l'attraversamento. La differenza di tempo perso con l'esperto, +479 s per episodio con intervallo [−286; +1244],
   con 5 episodi non è significativa; con i veicoli non connessi il round 0 fa meglio dell'esperto (203 s contro
   342 s);
 - sul seed 20000 il v3 perde quanto l'esperto (325,1 s contro 324,9 s), con 0 collisioni;

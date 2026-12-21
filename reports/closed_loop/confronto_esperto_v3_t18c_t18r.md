@@ -40,7 +40,7 @@ Il dataset 1.8.0 cambia solo la formulazione del ragionamento (velocità di prec
 - **Durata e reti:** episodi di al massimo 180 s simulati, sulla stessa rete e con lo stesso generatore di traffico del dataset.
 - **Regola di arresto:** l'episodio si ferma se il tempo perso supera 5 volte quello dell'esperto sullo stesso seed (8147 / 757,5 / 1201 s). Nessun episodio di questi tre modelli è stato fermato.
 - **Decisioni guidate dall'esperto:** quando la risposta del modello non è valida, il prompt supera la cache (3072 token) oppure interviene lo shield di sicurezza, esegue l'azione dell'esperto. La quota è riportata nella sezione 5.
-- **Confronti appaiati:** stessi seed, differenza modello meno riferimento. Intervallo t al 95 % su 3 episodi.
+- **Confronti appaiati:** stessi seed, differenza modello meno riferimento. Intervallo al 95 % con la t di Student (2 gradi di libertà, fattore 4,30) su 3 episodi.
 - **Seed nominale aggiuntivo** (sezione 7), per capire se il peggioramento del v3+t18r su 21000 dipende dal seed: l'esperto è stato eseguito sui seed nominali 21003–21006, è stato scelto quello con il tempo perso dell'esperto più alto (21005, affollato come il 21000) e su quello è stato eseguito solo il v3+t18r. Il seed non entra nelle sintesi delle sezioni 4–6.
 
 ## 3. Closed loop: risultati per seed
@@ -104,24 +104,26 @@ Il criterio è rispettato, ma la mediana nasconde il seed 21000, dove il v3+t18r
 
 | Candidato | Riferimento | Misura | Media [IC 95 %] | Mediana | Seed migliori / peggiori |
 |---|---|---|---|---|---|
-| v3 | esperto | tempo perso (s) | −350,6 [−833,2; +132,1] | −130,1 | 3 / 0 |
-| v3 | esperto | ritardo per agente (s) | −9,32 [−21,69; +3,06] | −3,65 | 3 / 0 |
-| v3 | esperto | quasi-incidenti | +3,00 [−1,08; +7,08] | +2,00 | 0 / 2 |
-| v3+t18c | esperto | tempo perso (s) | −192,2 [−673,0; +288,6] | +37,3 | 1 / 2 |
-| v3+t18c | esperto | ritardo per agente (s) | −5,23 [−17,75; +7,30] | +0,33 | 1 / 2 |
-| v3+t18c | esperto | quasi-incidenti | +3,00 [+0,01; +5,99] | +2,00 | 0 / 3 |
-| v3+t18c | v3 | tempo perso (s) | +158,3 [+147,2; +169,5] | +159,7 | 0 / 3 |
-| v3+t18c | v3 | ritardo per agente (s) | +4,09 [+3,84; +4,34] | +3,98 | 0 / 3 |
-| v3+t18c | v3 | quasi-incidenti | +0,00 [−5,99; +5,99] | +2,00 | 1 / 2 |
-| v3+t18r | esperto | tempo perso (s) | +137,2 [−29,5; +303,9] | +85,3 | 0 / 3 |
-| v3+t18r | esperto | ritardo per agente (s) | +2,01 [+0,27; +3,75] | +1,97 | 0 / 3 |
-| v3+t18r | esperto | quasi-incidenti | +5,67 [+2,82; +8,51] | +6,00 | 0 / 3 |
-| v3+t18r | v3 | tempo perso (s) | +487,8 [−156,9; +1132,5] | +164,7 | 0 / 3 |
-| v3+t18r | v3 | ritardo per agente (s) | +11,33 [−2,55; +25,21] | +4,35 | 0 / 3 |
-| v3+t18r | v3 | quasi-incidenti | +2,67 [+0,94; +4,40] | +3,00 | 0 / 3 |
-| v3+t18r | v3+t18c | tempo perso (s) | +329,4 [−314,2; +973,0] | +16,8 | 1 / 2 |
-| v3+t18r | v3+t18c | ritardo per agente (s) | +7,24 [−6,78; +21,25] | +0,16 | 0 / 3 |
-| v3+t18r | v3+t18c | quasi-incidenti | +2,67 [−1,62; +6,95] | +1,00 | 0 / 2 |
+| v3 | esperto | tempo perso (s) | −350,6 [−1410,1; +709,0] | −130,1 | 3 / 0 |
+| v3 | esperto | ritardo per agente (s) | −9,32 [−36,48; +17,84] | −3,65 | 3 / 0 |
+| v3 | esperto | quasi-incidenti | +3,00 [−5,96; +11,96] | +2,00 | 0 / 2 |
+| v3+t18c | esperto | tempo perso (s) | −192,2 [−1247,7; +863,2] | +37,3 | 1 / 2 |
+| v3+t18c | esperto | ritardo per agente (s) | −5,23 [−32,72; +22,26] | +0,33 | 1 / 2 |
+| v3+t18c | esperto | quasi-incidenti | +3,00 [−3,57; +9,57] | +2,00 | 0 / 3 |
+| v3+t18c | v3 | tempo perso (s) | +158,3 [+133,9; +182,7] | +159,7 | 0 / 3 |
+| v3+t18c | v3 | ritardo per agente (s) | +4,09 [+3,55; +4,63] | +3,98 | 0 / 3 |
+| v3+t18c | v3 | quasi-incidenti | +0,00 [−13,14; +13,14] | +2,00 | 1 / 2 |
+| v3+t18r | esperto | tempo perso (s) | +137,2 [−228,7; +503,1] | +85,3 | 0 / 3 |
+| v3+t18r | esperto | ritardo per agente (s) | +2,01 [−1,82; +5,84] | +1,97 | 0 / 3 |
+| v3+t18r | esperto | quasi-incidenti | +5,67 [−0,58; +11,92] | +6,00 | 0 / 3 |
+| v3+t18r | v3 | tempo perso (s) | +487,8 [−927,5; +1903,1] | +164,7 | 0 / 3 |
+| v3+t18r | v3 | ritardo per agente (s) | +11,33 [−19,14; +41,80] | +4,35 | 0 / 3 |
+| v3+t18r | v3 | quasi-incidenti | +2,67 [−1,13; +6,46] | +3,00 | 0 / 3 |
+| v3+t18r | v3+t18c | tempo perso (s) | +329,4 [−1083,4; +1742,2] | +16,8 | 1 / 2 |
+| v3+t18r | v3+t18c | ritardo per agente (s) | +7,24 [−23,54; +38,01] | +0,16 | 0 / 3 |
+| v3+t18r | v3+t18c | quasi-incidenti | +2,67 [−6,74; +12,07] | +1,00 | 0 / 2 |
+
+Con 3 episodi solo due differenze hanno un intervallo che non comprende lo zero: tempo perso e ritardo per agente del v3+t18c rispetto al v3.
 
 Tempo perso del v3+t18r meno quello del v3+t18c, seed per seed: +985,9 s (21000), +16,8 s (21001), −14,4 s (21002).
 

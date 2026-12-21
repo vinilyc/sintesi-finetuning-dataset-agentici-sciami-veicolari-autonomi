@@ -3,7 +3,7 @@
 The benchmark of the loop is small (it runs every round) and decides only promotions; the
 numbers of the thesis come from here.  Every model drives the same episodes, so the scenario
 KPIs are compared episode by episode (``paired_difference``): the mean difference with its 95 %
-interval, the median difference and in how many episodes each model does better.
+interval (Student's t), the median difference and in how many episodes each model does better.
 
 Stop rule (``stop_factor``): the experts run first; then every model episode stops as soon as its
 ``stop_kpi`` (a time loss, which only grows) exceeds ``stop_factor`` times the experts' value on the same
@@ -159,7 +159,7 @@ def report(summary: dict[str, Any]) -> str:
                          f"{_fmt(own['agreement'], 3)} | " + " | ".join(cells) + " |")
         lines += _stopped_lines(summary, scenario)
         lines += _episode_table(summary, scenario, kpis)
-        lines += ["", "Paired differences (candidate - reference, same seeds): mean [95 % interval], median, "
+        lines += ["", "Paired differences (candidate - reference, same seeds): mean [95 % t interval], median, "
                   "episodes where the candidate is better / worse.", "",
                   "| candidate | reference | KPI | mean [95 %] | median | better / worse |", "|---" * 6 + "|"]
         for d in summary["paired"]:

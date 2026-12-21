@@ -236,7 +236,7 @@ torna a crescere.
 Il benchmark del ciclo è piccolo perché viene eseguito a ogni round e serve solo a decidere le promozioni. I numeri
 finali vengono da `scripts/final_eval.py`: esperti e modelli scelti guidano gli stessi episodi su semi mai usati
 altrove (di default 25 nominali + 75 con edge case dal seme 20000). `final.md` riporta per ogni modello media e
-mediana dei KPI e, per ogni coppia di modelli, la differenza appaiata con intervallo al 95%, la mediana e in quanti
+mediana dei KPI e, per ogni coppia di modelli, la differenza appaiata con intervallo al 95% (t di Student), la mediana e in quanti
 episodi ciascuno fa meglio. La valutazione è riprendibile: gli episodi già completati vengono tenuti.
 
 ## 7. Demo: SUMO-GUI e CARLA

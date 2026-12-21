@@ -186,13 +186,42 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
     return {"overall": overall, "scenarios": scenarios, "failure_rates": failure_rates}
 
 
-def paired_difference(candidate: dict[str, Any], reference: dict[str, Any], kpi: str = "time_loss_s",
-                      z: float = 1.96) -> dict[str, Any] | None:
+def t_critical(df: int, level: float = 0.95) -> float:
+    """Two-sided critical value of Student's t with ``df`` degrees of freedom (4.303 for 2, 1.96 for many).
+
+    P(|T| < t) has a closed form for an integer ``df`` (Abramowitz and Stegun 26.7.3-4); it is inverted by bisection.
+    """
+    if df < 1:
+        raise ValueError(f"df must be at least 1, not {df}")
+
+    def inside(t: float) -> float:
+        theta = math.atan(t / math.sqrt(df))
+        cos2 = math.cos(theta) ** 2
+        term = total = 1.0 if df % 2 == 0 else math.cos(theta)
+        for k in range(2 + df % 2, df - 1, 2):
+            term *= cos2 * (k - 1) / k
+            total += term
+        if df % 2 == 0:
+            return math.sin(theta) * total
+        return 2 / math.pi * (theta + (math.sin(theta) * total if df > 1 else 0.0))
+
+    low, high = 0.0, 1.0
+    while inside(high) < level:
+        high *= 2
+    for _ in range(100):
+        mid = (low + high) / 2
+        low, high = (mid, high) if inside(mid) < level else (low, mid)
+    return (low + high) / 2
+
+
+def paired_difference(candidate: dict[str, Any], reference: dict[str, Any],
+                      kpi: str = "time_loss_s") -> dict[str, Any] | None:
     """Episode-by-episode difference ``candidate - reference`` of a KPI on the episodes the two
     closed-loop results share (same seeds, hence the same traffic).
 
     Pairing removes the spread between episodes (a jam episode is long for every model): what
     is left is the spread of the differences, from which the standard error of their mean.
+    ``ci_low`` and ``ci_high`` are the 95 % interval of the mean with Student's t: the episodes are few.
     Returns ``None`` with fewer than two shared episodes.
     """
     diffs = []
@@ -208,8 +237,9 @@ def paired_difference(candidate: dict[str, Any], reference: dict[str, Any], kpi:
     mean = sum(diffs) / n
     sd = math.sqrt(sum((d - mean) ** 2 for d in diffs) / (n - 1))
     se = sd / math.sqrt(n)
+    half = t_critical(n - 1) * se
     return {"kpi": kpi, "episodes": n, "mean": round(mean, 4), "median": _median(diffs), "sd": round(sd, 4),
-            "se": round(se, 4), "ci_low": round(mean - z * se, 4), "ci_high": round(mean + z * se, 4),
+            "se": round(se, 4), "ci_low": round(mean - half, 4), "ci_high": round(mean + half, 4),
             "lower": sum(d < 0 for d in diffs), "higher": sum(d > 0 for d in diffs)}
 
 

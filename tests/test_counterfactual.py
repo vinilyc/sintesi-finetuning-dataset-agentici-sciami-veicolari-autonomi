@@ -162,6 +162,14 @@ def test_time_loss_gate_wants_a_significant_gain():
     assert gate(_bench(one_episode), _bench(INCUMBENT), cfg)[0]
 
 
+@pytest.mark.parametrize("df, expected", [(1, 12.7062), (2, 4.3027), (3, 3.1824), (4, 2.7764), (5, 2.5706),
+                                          (11, 2.2010), (30, 2.0423), (99, 1.9842), (1000, 1.9623)])
+def test_t_critical_matches_the_tables(df, expected):
+    from src.training.evaluation import t_critical
+
+    assert t_critical(df) == pytest.approx(expected, abs=1e-4)
+
+
 def test_paired_difference():
     from src.training.evaluation import paired_difference
 
@@ -170,7 +178,8 @@ def test_paired_difference():
     assert d["episodes"] == 4 and d["mean"] == pytest.approx(-1.5) and d["median"] == pytest.approx(-1.5)
     assert d["lower"] == 3 and d["higher"] == 0
     assert d["sd"] == pytest.approx(1.291, abs=1e-3) and d["se"] == pytest.approx(0.6455, abs=1e-3)
-    assert d["ci_low"] < d["mean"] < d["ci_high"]
+    assert d["ci_low"] == pytest.approx(-1.5 - 3.1824 * 0.6455, abs=1e-3)  # t with 3 degrees of freedom, not 1.96
+    assert d["ci_high"] == pytest.approx(-1.5 + 3.1824 * 0.6455, abs=1e-3)
     assert paired_difference(a, _bench([1.0])["closed_loop"]) is None  # one shared episode only
 
 
