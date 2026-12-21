@@ -44,8 +44,12 @@ class ModelController:
 
 def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
                  make_controller: MakeController | None = None, label: str = "expert",
-                 progress=print, workers: int = 1) -> list[dict[str, Any]]:
+                 progress=print, workers: int = 1,
+                 stop_at: dict[str, dict[str, float]] | None = None) -> list[dict[str, Any]]:
     """Run the episodes in ``workers`` processes; episodes already on disk are kept (resumable).
+
+    ``stop_at``: episode id -> {KPI: limit}, the stop rule of :class:`src.simulation.runner.Episode`
+    (a stopped episode is kept on disk like a finished one).
 
     Every worker builds its controller once (``None``: expert policies) and runs one
     episode at a time with its own SUMO, so an episode does not depend on how many run
@@ -65,14 +69,18 @@ def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,
         context = multiprocessing.get_context("spawn")  # CUDA cannot be shared with forked children
         with ProcessPoolExecutor(min(workers, len(todo)), mp_context=context, initializer=_init_worker,
                                  initargs=(make_controller, context.Value("i", 0))) as pool:
-            futures = {pool.submit(_run_episode, spec, out_dir, duration, label): spec for spec in todo}
+            futures = {pool.submit(_run_episode, spec, out_dir, duration, label,
+                                   (stop_at or {}).get(spec.episode_id)): spec for spec in todo}
             try:
                 for future in as_completed(futures):
                     spec, entry = futures[future], future.result()
                     entries[spec.episode_id] = entry
+                    stopped = entry.get("stopped")
+                    note = (f", STOPPED at sim {stopped['sim_time_s']} s ({stopped['kpi']} {stopped['value']} > "
+                            f"{stopped['limit']})") if stopped else ""
                     progress(f"[{len(entries)}/{len(specs)}] {spec.episode_id} ({spec.kind} {list(spec.forced)}) "
                              f"by {label}: {entry['n_decisions']} decisions, agent collisions "
-                             f"{entry['collisions_involving_agents']}, {entry['wall_time_s']} s")
+                             f"{entry['collisions_involving_agents']}, {entry['wall_time_s']} s{note}")
             except BaseException:
                 pool.shutdown(cancel_futures=True)  # finished episodes are on disk: the next run resumes
                 raise
@@ -89,13 +97,14 @@ def _init_worker(make_controller: MakeController | None, port_slots) -> None:
     _controller = make_controller() if make_controller is not None else None
 
 
-def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str) -> dict[str, Any]:
+def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str,
+                 stop_at: dict[str, float] | None = None) -> dict[str, Any]:
     config = load_config(spec.scenario)
     config.simulation.duration = duration
     scenario = create_scenario(config, spec.seed, spec.forced, spec.random_edge_cases)
     start = time.perf_counter()
     result = EpisodeRunner(scenario, out_dir, controller=_controller, until_finished=True,
-                           progress_every=PROGRESS_EVERY).run()
+                           progress_every=PROGRESS_EVERY, stop_at=stop_at).run()
     m = result.metadata.metrics
     entry = {
         **asdict(spec),
@@ -106,6 +115,8 @@ def _run_episode(spec: EpisodeSpec, out_dir: Path, duration: float, label: str) 
         "collisions_involving_agents": m["collisions_involving_agents"],
         "wall_time_s": round(time.perf_counter() - start, 1),
     }
+    if m.get("stopped"):
+        entry["stopped"] = m["stopped"]
     (out_dir / spec.scenario / spec.episode_id / ROLLOUT_FILE).write_text(json.dumps(entry, indent=2),
                                                                           encoding="utf-8")
     return entry

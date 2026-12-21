@@ -110,7 +110,8 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
     """Metrics of all the rollout episodes below ``rollout_dir``, per scenario and overall.
 
     Besides the means, every scenario keeps its KPIs per episode (``per_episode``): two models
-    run on the same seeds are compared episode by episode (``paired_difference``).
+    run on the same seeds are compared episode by episode (``paired_difference``).  An episode ended by
+    the stop rule carries ``stopped`` there, and its KPIs count in the means as they were when it stopped.
     """
     per: dict[str, dict[str, Any]] = defaultdict(lambda: defaultdict(list))
     per_episode: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -127,6 +128,8 @@ def closed_loop_metrics(rollout_dir: Path, tolerance: float = 1.0) -> dict[str, 
         per_episode[episode.scenario][episode.episode_id] = {
             "edge_cases": list(episode.edge_cases or []), "agent_collisions": m["collisions_involving_agents"],
             "task_failures": failures, **{kpi: m["scenario"].get(kpi) for kpi in KPIS.get(episode.scenario, {})}}
+        if m.get("stopped"):  # ended by the stop rule (runner.Episode, stop_at): its KPIs are lower bounds
+            per_episode[episode.scenario][episode.episode_id]["stopped"] = m["stopped"]
         for kpi in KPIS.get(episode.scenario, {}):
             s[f"kpi:{kpi}"].append(m["scenario"].get(kpi))
         for record, step, agreement in rows:

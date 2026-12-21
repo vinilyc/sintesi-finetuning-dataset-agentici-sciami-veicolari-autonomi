@@ -107,11 +107,13 @@ def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random
 # -- benchmark ---------------------------------------------------------------- #
 
 def benchmark(cfg: TrainingConfig, adapter: Path | str | None, out_dir: Path, progress=print,
-              model: DecisionModel | None = None) -> dict[str, Any]:
+              model: DecisionModel | None = None,
+              stop_at: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
     """Closed loop on the fixed benchmark episodes + open loop on a fixed subset of the test split.
 
     ``adapter=None`` runs the expert policies (baseline, closed loop only), ``adapter=BASE_MODEL`` the base
-    model alone; ``benchmark.open_loop_samples: 0`` skips the open loop.
+    model alone; ``benchmark.open_loop_samples: 0`` skips the open loop.  ``stop_at`` (episode id ->
+    {KPI: limit}) stops the episodes of a model early (see :func:`src.training.rollout.run_rollouts`).
     """
     out_dir = Path(out_dir)
     cached = out_dir / BENCHMARK_FILE
@@ -126,7 +128,8 @@ def benchmark(cfg: TrainingConfig, adapter: Path | str | None, out_dir: Path, pr
         weights = None if adapter == BASE_MODEL else str(adapter)
         make_controller = ModelController(cfg.model.base, weights, cfg.inference, cfg.model.format,
                                           cfg.model.conflict_feature, cfg.model.v2v_cap)
-        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, make_controller, str(adapter), progress, workers)
+        run_rollouts(b.specs(), out_dir / "rollouts", b.duration, make_controller, str(adapter), progress, workers,
+                     stop_at)
         result = {"model": str(adapter), "closed_loop": closed_loop_metrics(out_dir / "rollouts")}
         if b.open_loop_samples:
             own = model is None

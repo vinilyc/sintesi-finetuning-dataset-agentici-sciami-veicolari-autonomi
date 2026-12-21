@@ -98,7 +98,10 @@ def replay(episode_dir: Path, out_dir: Path, *, gui: bool = False, cosim: CoSimu
     if target.resolve() == rec.episode_dir.resolve():
         raise ValueError(f"the replay would overwrite the recording {rec.episode_dir}: choose another --out")
     controller = ReplayController(rec.learner) if rec.learner is not None else None
-    ep = Episode(scenario, out_dir, gui=gui, controller=controller, cosim=cosim, until_finished=until_finished)
+    stopped = rec.metadata["metrics"].get("stopped")  # ended by the stop rule: stop the replay at the same instant
+    stop_at = {stopped["kpi"]: stopped["limit"]} if stopped else None
+    ep = Episode(scenario, out_dir, gui=gui, controller=controller, cosim=cosim, until_finished=until_finished,
+                 stop_at=stop_at)
     step_length = ep.sim.step_length
     progress(f"replaying {rec.episode_id} ({rec.driver}, {rec.metadata['n_decisions']} decisions, "
              f"edge cases {rec.metadata['variant']['edge_cases']}) at {f'{speed}x' if speed else 'max speed'}")

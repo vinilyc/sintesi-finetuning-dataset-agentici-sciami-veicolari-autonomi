@@ -62,6 +62,11 @@ class Checkpoint:
     n_records: int
 
 
+# Scenario KPIs that never decrease during an episode (integrals over the steps): the only ones a stop rule may use,
+# since a value above the limit at some instant is then a lower bound of the final value.
+MONOTONE_KPIS = frozenset({"time_loss_s", "stopped_vehicle_time_s"})
+
+
 class Episode:
     """One episode advanced a simulation step at a time; its state can be saved and forked.
 
@@ -70,16 +75,25 @@ class Episode:
     steps).  ``checkpoint`` saves the whole state (SUMO included) and ``fork`` continues it elsewhere, so that
     alternative futures can be simulated from the same instant (counterfactual branches,
     see :meth:`fork`).
+    ``stop_at`` ({KPI: limit}) ends the episode as soon as a scenario KPI exceeds its limit (stop rule of
+    the closed loop: e.g. a time loss far above the expert's).  The KPI must never decrease during an
+    episode (the time losses are integrals), so the final value would exceed the limit too.  A stopped
+    episode is finished and written like any other, with ``metrics["stopped"]`` in its metadata.
     Output layout: ``<output_dir>/<scenario>/<episode_id>/``.
     """
 
     def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
                  controller: DecisionController | None = None, cosim: CoSimulation | None = None,
-                 until_finished: bool = False) -> None:
+                 until_finished: bool = False, stop_at: dict[str, float] | None = None) -> None:
         self.scenario = sc = scenario
         cfg = sc.config
         self.sim = sim = cfg.simulation
         self.until_finished = until_finished
+        self.stop_at = dict(stop_at or {})
+        if set(self.stop_at) - MONOTONE_KPIS:
+            raise ValueError(f"stop_at KPIs {sorted(set(self.stop_at) - MONOTONE_KPIS)} may decrease during an "
+                             f"episode; use one of {sorted(MONOTONE_KPIS)}")
+        self.stopped: dict[str, Any] | None = None
         self.controller = controller
         self.episode_id = f"{sc.name}_seed{sc.seed:05d}"
         self.episode_dir = Path(output_dir) / sc.name / self.episode_id
@@ -170,7 +184,20 @@ class Episode:
             self.done = True
         elif self.until_finished and sc.finished(ctx):
             self.done = True
+        elif self.stop_at:
+            self._check_stop()
         return not self.done
+
+    def _check_stop(self) -> None:
+        """End the episode at the first KPI above its ``stop_at`` limit (see the class docstring)."""
+        metrics = self.scenario.metrics()
+        for kpi, limit in self.stop_at.items():
+            value = metrics.get(kpi)
+            if value is not None and value > limit:
+                self.stopped = {"kpi": kpi, "limit": limit, "value": value, "sim_time_s": round(self.env.time, 2),
+                                "step": self.step}
+                self.done = True
+                return
 
     def _decide(self, positions: dict[str, tuple[float, float]]) -> None:
         env, sc, step = self.env, self.scenario, self.step
@@ -227,6 +254,8 @@ class Episode:
         summary = self.stats.summary(self.records, self.channel.stats, sim_time)
         summary["scenario"] = sc.metrics()
         summary["events"] = self.ctx.events
+        if self.stopped is not None:  # only then, so that the metadata of the other episodes do not change
+            summary["stopped"] = self.stopped
         metadata = EpisodeMetadata(
             episode_id=self.episode_id,
             scenario=sc.name,
@@ -252,7 +281,7 @@ class Episode:
     # -- branching ---------------------------------------------------------- #
 
     _STATE = ("agents", "inboxes", "pending", "collided_at", "stats", "ctx", "channel", "sensors", "scenario",
-              "step", "done")
+              "step", "done", "stopped")
 
     def checkpoint(self, path: Path) -> Checkpoint:
         """Save the state between two steps: SUMO to ``path``, the Python side in memory.
@@ -289,13 +318,15 @@ class EpisodeRunner:
     """Runs one episode of a scenario and writes ``traces.jsonl`` + ``metadata.json``.
 
     Output layout: ``<output_dir>/<scenario>/<episode_id>/``.  With ``until_finished`` the episode
-    ends as soon as the scenario task is complete (``Scenario.finished``), ``duration`` being a cap.
+    ends as soon as the scenario task is complete (``Scenario.finished``), ``duration`` being a cap;
+    with ``stop_at`` as soon as a KPI exceeds its limit (see :class:`Episode`).
     """
 
     def __init__(self, scenario: Scenario, output_dir: Path, gui: bool = False,
                  controller: DecisionController | None = None, cosim: CoSimulation | None = None,
-                 until_finished: bool = False, progress_every: float | None = None) -> None:
-        self.episode = Episode(scenario, output_dir, gui, controller, cosim, until_finished)
+                 until_finished: bool = False, progress_every: float | None = None,
+                 stop_at: dict[str, float] | None = None) -> None:
+        self.episode = Episode(scenario, output_dir, gui, controller, cosim, until_finished, stop_at)
         self.episode_id = self.episode.episode_id
         self.progress_every = progress_every
 
@@ -312,21 +343,35 @@ class EpisodeRunner:
         except BaseException:
             ep.close()
             raise
+        if ep.stopped is not None:
+            s = ep.stopped
+            self._log(f"[{datetime.now(timezone.utc):%H:%M:%S}Z] {ep.episode_id}: STOPPED at sim {s['sim_time_s']} s, "
+                      f"{s['kpi']} {s['value']} > limit {s['limit']} ({len(ep.records)} decisions)")
         return ep.finish()
 
     def _report(self, elapsed: float) -> None:
         """Progress line of a long episode (the traces are written only at the end): printed and appended to
         ``progress.log`` in the episode directory."""
         ep = self.episode
+        duration = ep.scenario.config.simulation.duration
+        # at the pace so far; an upper bound when the episode ends as soon as the task is complete
+        eta = f"{elapsed * (duration - ep.ctx.time) / ep.ctx.time / 3600:.2f} h" if ep.ctx.time > 0 else "-"
         line = (f"[{datetime.now(timezone.utc):%H:%M:%S}Z] {ep.episode_id}: wall {elapsed / 3600:.2f} h, "
-                f"sim {ep.ctx.time:.1f}/{ep.scenario.config.simulation.duration:.0f} s, "
+                f"sim {ep.ctx.time:.1f}/{duration:.0f} s (ETA {eta}), "
                 f"{len(ep.records)} decisions, {len(ep.agents)} agents on the road, "
                 f"arrived {ep.stats.arrived}")
         steps = getattr(ep.controller, "steps", None)
         if steps:
             kinds = Counter(s.intervention or "none" for s in steps)
             line += ", learner " + " ".join(f"{k}={v}" for k, v in sorted(kinds.items()))
+        if ep.stop_at:
+            values = ep.scenario.metrics()
+            line += ", " + ", ".join(f"{k} {values.get(k)}/{v}" for k, v in ep.stop_at.items())
+        self._log(line)
+
+    def _log(self, line: str) -> None:
         print(line, flush=True)
+        ep = self.episode
         ep.episode_dir.mkdir(parents=True, exist_ok=True)
         with open(ep.episode_dir / "progress.log", "a", encoding="utf-8") as f:
             f.write(line + "\n")

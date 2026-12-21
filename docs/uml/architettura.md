@@ -480,6 +480,7 @@ classDiagram
     final_eval ..> training_config
     final_eval ..> evaluation
     final_eval ..> loop
+    final_eval ..> runner : MONOTONE_KPIS
     training_report ..> loop
     training_report ..> dataset_report
 ```

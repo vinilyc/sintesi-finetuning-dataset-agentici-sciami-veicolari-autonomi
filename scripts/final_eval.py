@@ -7,6 +7,9 @@ Example (lane merge, 100 episodes, seeds 20000-20099):
 Phi-3 fine-tuned against Phi-3 alone (RTX 3070: one episode at a time, 2 sequences per batch):
     python scripts/final_eval.py --config configs/training_phi3.yaml --out runs/phi3_closed_loop         --model expert --model phi3_base=base --model phi3_cot_r0=models/phi3_cot_round_00/adapter         --nominal 1 --random 0 --workers 1 --max-batch 2 --gpu-memory-fraction 0.9
 
+Stop rule (--stop-factor 5): the experts (first --model) run first; a model episode stops as soon as its time loss
+exceeds 5 x the experts' on the same seed, and is kept with its partial logs (KPIs as lower bounds).
+
 Resumable: finished episodes are kept.  Writes final.json and final.md in --out.
 """
 
@@ -55,6 +58,10 @@ def main() -> None:
     parser.add_argument("--gpu-memory-fraction", type=float, help="override inference.gpu_memory_fraction")
     parser.add_argument("--scenario", action="append", help="only these scenarios of the config (repeatable); "
                         "use an --out of its own")
+    parser.add_argument("--stop-factor", type=float,
+                        help="stop a model episode when --stop-kpi exceeds this factor x the experts' value on the "
+                        "same seed (the experts must be the first --model)")
+    parser.add_argument("--stop-kpi", default="time_loss_s", help="KPI of the stop rule (default time_loss_s)")
     args = parser.parse_args()
 
     cfg = load_training_config(args.config)
@@ -67,7 +74,8 @@ def main() -> None:
     episodes = EpisodeSet(seed_start=args.seed_start, nominal=args.nominal, random=args.random,
                           isolated=args.isolated)
     out = args.out if args.out.is_absolute() else PROJECT_ROOT / args.out
-    evaluate(cfg, dict(args.model), episodes, out, progress=lambda msg: print(msg, flush=True), only=args.scenario)
+    evaluate(cfg, dict(args.model), episodes, out, progress=lambda msg: print(msg, flush=True), only=args.scenario,
+             stop_factor=args.stop_factor, stop_kpi=args.stop_kpi)
     print((out / REPORT_FILE).read_text(encoding="utf-8"))
 
 
