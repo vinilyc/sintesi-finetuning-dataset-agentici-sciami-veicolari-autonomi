@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.dataset.formats import parse_answer  # noqa: E402
 from src.training.config import load_training_config  # noqa: E402
-from src.training.data import read_jsonl, write_jsonl  # noqa: E402
+from src.training.data import read_jsonl, with_view, write_jsonl  # noqa: E402
 
 GO = {"accelerate", "proceed", "maintain_speed", "change_lane_left"}
 HOLD = {"stop", "yield", "decelerate", "open_gap"}  # open_gap: slowing down for a merger
@@ -100,7 +100,7 @@ def main() -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {len(done)}/{len(rows)} already answered, {len(todo)} to go", flush=True)
     for start in range(0, len(todo), args.chunk):
         chunk = todo[start:start + args.chunk]
-        out = model.complete([r["messages"] for r in chunk])
+        out = model.complete([with_view(r["messages"], cfg.model.conflict_feature, cfg.model.v2v_cap) for r in chunk])
         with partial.open("a", encoding="utf-8") as f:
             for r, a in zip(chunk, out):
                 done[r["id"]] = a

@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.benchmark.scoring import score, summarize  # noqa: E402
 from src.training.config import load_training_config  # noqa: E402
-from src.training.data import read_jsonl, subsample  # noqa: E402
+from src.training.data import read_jsonl, subsample, with_view  # noqa: E402
 from src.training.evaluation import open_loop_metrics  # noqa: E402
 from src.utils.config import PROJECT_ROOT  # noqa: E402
 
@@ -101,7 +101,7 @@ def main() -> None:
             questions = [q for q in questions if q["type"] in args.types.split(",")]
         questions = questions[:args.limit]
         manifest = json.loads((PROJECT_ROOT / dom["out"] / "manifest.json").read_text(encoding="utf-8"))
-        answers = answer_all(model, [(q["id"], q["messages"]) for q in questions], out / "responses.jsonl", ev["chunk"])
+        answers = answer_all(model, [(q["id"], with_view(q["messages"], cfg.model.conflict_feature, cfg.model.v2v_cap)) for q in questions], out / "responses.jsonl", ev["chunk"])
         rows = [score(q, answers[q["id"]]) for q in questions]
         with open(out / "scores.jsonl", "w", encoding="utf-8", newline="\n") as f:
             for r in rows:
@@ -116,7 +116,7 @@ def main() -> None:
         else:
             test = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "test.jsonl"
             samples = subsample(read_jsonl(test), ev["action_samples"], seed=0)[:args.limit]
-        items = [(s["id"], s["messages"][:2]) for s in samples]
+        items = [(s["id"], with_view(s["messages"][:2], cfg.model.conflict_feature, cfg.model.v2v_cap)) for s in samples]
         answers = answer_all(model, items, out / "action_responses.jsonl", ev["chunk"])
         texts = [answers[i] for i, _ in items]
         fit = [(s, t) for s, t in zip(samples, texts) if t is not None]

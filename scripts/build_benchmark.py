@@ -38,7 +38,7 @@ def main() -> None:
 
     questions, manifest = build(PROJECT_ROOT / cfg["raw"], PROJECT_ROOT / cfg["splits"], seed=cfg["seed"],
                                 per_type=cfg["per_type"], horizon=cfg["horizon"],
-                                max_per_agent=cfg["max_per_agent"], fits=fits)
+                                max_per_agent=cfg["max_per_agent"], fits=fits, v2v_cap=cfg.get("v2v_cap"))
     manifest.update({"tokenizer": cfg["tokenizer"], "max_prompt_tokens": cfg["max_prompt_tokens"]})
     out = args.out or PROJECT_ROOT / cfg["out"]
     out.mkdir(parents=True, exist_ok=True)

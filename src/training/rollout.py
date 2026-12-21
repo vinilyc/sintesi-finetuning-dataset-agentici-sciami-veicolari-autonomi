@@ -31,13 +31,15 @@ class ModelController:
     adapter: str | None  # None: the base model alone
     inference: InferenceSettings
     fmt: str
+    conflict: bool | str = False  # model.conflict_feature
+    v2v_cap: int | None = None  # model.v2v_cap
 
     def __call__(self) -> DecisionController:
         from src.training.controller import LearnedController
         from src.training.inference import DecisionModel
 
         model = DecisionModel(self.base, self.adapter, self.inference)
-        return LearnedController(model.complete, self.fmt, self.inference.shield)
+        return LearnedController(model.complete, self.fmt, self.inference.shield, self.conflict, self.v2v_cap)
 
 
 def run_rollouts(specs: list[EpisodeSpec], out_dir: Path, duration: float,

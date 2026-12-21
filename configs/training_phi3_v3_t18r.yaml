@@ -1,0 +1,66 @@
+# v3+t18c with only the result of the conflict (2026-12-16).  One change against
+# v3+t18c (configs/training_phi3_v3_t18c.yaml): the line added to every crossing claim of another vehicle in the prompt.
+# * v3+t18c: "; conflict with my path: yes (crosses: my left to my right); it comes from my right", that is the
+#   result plus the reason of path_relation and the side (RIGHT_OF).  In closed loop it used the conflict (vehicles
+#   yielded to without a conflict 21-57 % -> 1.4-5.8 %) but not the side: its priority sentences still got the side
+#   wrong in 55-61 % of the cases, with the right side written in the prompt line.
+# * here only the result: the policy's reasoning does not help the model and in the prompt
+#   it asks the model to redo the calculation it already gets wrong.  One fixed line per claim:
+#   "; conflict with my path: yes (crossing)", "yes (merge)" or "no" (src/dataset/formats.py conflict_feature, style
+#   "result"), made by the same function in training (build.conflict_feature: result), closed loop and evaluation
+#   (model.conflict_feature: result -> with_conflict on the frozen prompts).
+# path_relation was checked against SUMO's conflict matrix of the junction: it agrees on every claim of the 225
+# regression prompts (the 60 yield_nonconflict included) and on 104 of the 108 movement pairs; the 4 others are the
+# opposite left turns (E->S / W->N, N->E / S->W), which SUMO marks as foes and the expert does not (unchanged here).
+# Everything else as v3+t18c: reasoning text 1.8.0 with the class balancing of 1.7.0, the same 12 000 decisions
+# (ids sha256 c48e0e036b135ccf), qa 2.0.0 with the same line (scripts/add_conflict_feature.py --style result ->
+# data/variants/qa2_result), LoRA, bf16, learning rate, seed, inference.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v3_t18r.yaml
+version: 3.3.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none          # bf16, as v2 (the 4-bit NF4 base degrades the v2 adapter: reports/benchmark/phi3_cot_v2_nf4)
+  conflict_feature: result    # the data below are built with build.conflict_feature: result
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/variants/processed_1.8.0_bal17_result
+  out: models/phi3_cot_v3_t18r_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (the same seeded subset as v2, v3, v3+qa3 and v3+t18c)
+  extra:                       # + all the question answering of qa 2.0.0, as v3, with the same line
+    - {path: data/variants/qa2_result/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds
+  root: runs/phi3_cot_v3_t18r
+  rounds: 0

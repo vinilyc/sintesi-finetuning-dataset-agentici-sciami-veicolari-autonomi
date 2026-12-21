@@ -1,0 +1,71 @@
+# v3+t18c with the V2V messages of the prompt limited (2026-12-18), so that no decision goes to the expert
+# because its prompt does not fit.  One change against v3+t18c (configs/training_phi3_v3_t18c.yaml): the crossing
+# claims shown in an intersection prompt (src/dataset/formats.py v2v_view, option v2v_cap; lane merge and convoy
+# prompts unchanged byte for byte):
+# * only the claims the expert reads: the latest of each sender, at most 1.5 s old (CLAIM_TTL), not "cleared"
+#   (releases stay in the memory state as released_by), well formed.  The expert's "Active crossing claims: N" now
+#   equals the claims in the prompt in every row (t18c data: 46 % of the rows showed more);
+# * at most 15 in full (emergency, committed, conflicting with my path, then the others; by ETA); the others in one
+#   line "- crossing claims not shown (N more than 15): <id> (<O>-><D>, ETA x.xs; <relation>); ...", written as the
+#   expert describes a claim, so its counts and names stay readable from the prompt.
+# Prompts over 3072 tokens (the expert drives): t18c training decisions 159 -> 0, v3+t18r seed 21000 1115 -> 0.
+# Data = the exact t18c files with only the user messages rewritten (scripts/apply_v2v_cap.py --cap 15, same ids,
+# answers and meta):
+# * decisions: processed_1.8.0_bal17_conflict (train md5 75766757) -> train md5 4aae8af8; the same 12 000 decisions
+#   (ids sha256 c48e0e036b135ccf), but the 32 that t18c dropped for length (> 4096 tokens) now fit and are trained;
+# * qa 2.0.0 with the conflict line (md5 6fe8d485) -> 8950 rows (md5 e8dd2559): 115 P2/P3 questions about a claim the
+#   view removes (cleared or older than 1.5 s) are left out; so 21 065 -> 20 950 rows.
+# Evaluation: closed loop and frozen prompts get the same view (model.v2v_cap -> with_view); in the domain benchmark
+# 26 S2/T3 questions ask about a removed claim and are excluded from the paired comparison (scripts/compare_paired.py
+# --exclude-domain).
+# LoRA, bf16, learning rate, seed, inference as v3+t18c.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v3_t18c_cap15.yaml
+version: 3.4.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none          # bf16, as v2 (the 4-bit NF4 base degrades the v2 adapter: reports/benchmark/phi3_cot_v2_nf4)
+  conflict_feature: true      # the data below are built with build.conflict_feature: true
+  v2v_cap: 15                 # and with the V2V cap of 15 claims in full (scripts/apply_v2v_cap.py --cap 15)
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/variants/processed_1.8.0_bal17_conflict_cap15
+  out: models/phi3_cot_v3_t18c_cap15_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (the same seeded subset as v2, v3 and v3+qa3)
+  extra:                       # + the question answering of qa 2.0.0 with the conflict line and the cap (8950)
+    - {path: data/variants/qa2_conflict_cap15/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds
+  root: runs/phi3_cot_v3_t18c_cap15
+  rounds: 0

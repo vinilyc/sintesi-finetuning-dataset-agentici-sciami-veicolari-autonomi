@@ -157,9 +157,12 @@ def unsafe(expert: DecisionStep, action: Action) -> bool:
 
 
 class LearnedController:
-    def __init__(self, complete: Complete, fmt: str = "instruct", shield: bool = True) -> None:
+    def __init__(self, complete: Complete, fmt: str = "instruct", shield: bool = True, conflict: bool | str = False,
+                 v2v_cap: int | None = None) -> None:
         self.complete = complete
         self.fmt = fmt
+        self.conflict = conflict  # model.conflict_feature of the training config
+        self.v2v_cap = v2v_cap  # model.v2v_cap of the training config
         self.shield = shield
         self.steps: list[LearnerStep] = []
 
@@ -167,7 +170,7 @@ class LearnedController:
         self.steps = []
 
     def decide(self, batch: list[tuple[VehicleAgent, DecisionStep]]) -> list[Action]:
-        answers = self.complete([conversation(record, self.fmt) for _, record in batch])
+        answers = self.complete([conversation(record, self.fmt, self.conflict, self.v2v_cap) for _, record in batch])
         return [self._resolve(agent, record, answer) for (agent, record), answer in zip(batch, answers)]
 
     def _resolve(self, agent: VehicleAgent, record: DecisionStep, answer: str | None) -> Action:

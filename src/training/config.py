@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 from src.dataset.formats import FORMATS
 from src.dataset.generation import EpisodeSpec
@@ -21,6 +21,12 @@ class ModelSettings(_Config):
     format: str = Field("instruct", pattern="|".join(FORMATS))
     max_length: int = Field(3072, gt=0)
     quantization: Literal["none", "nf4"] = "none"  # nf4: QLoRA (4-bit frozen base, bf16 adapter)
+    # the prompt also gets the geometry of every crossing claim (src/dataset/formats.py conflict_feature):
+    # it must match the build.conflict_feature of the data the model was trained on (true = full, result = yes/no + kind)
+    conflict_feature: bool | Literal["full", "result"] = False
+    # at the intersection at most this many crossing claims in full in the prompt, the others in one summary line
+    # (src/dataset/formats.py v2v_view): it must match the build.v2v_cap of the training data (None = no cap)
+    v2v_cap: StrictInt | None = Field(None, ge=0)  # strict: a YAML 'true' must not become a cap of 1
 
 
 class LoraSettings(_Config):

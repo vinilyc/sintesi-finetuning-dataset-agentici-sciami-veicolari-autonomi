@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from src.agents.schema import DecisionStep
-from src.dataset.formats import to_sample
+from src.dataset.formats import add_conflict_feature, cap_v2v_text, check_v2v_cap, conflict_style, to_sample
 
 
 def read_jsonl(path: str | Path) -> list[dict[str, Any]]:
@@ -152,9 +152,30 @@ def stratified_subsample(rows: list[dict[str, Any]], n: int, seed: int, quota: i
     return [rows[i] for i in picked]
 
 
-def conversation(record: DecisionStep, fmt: str) -> list[dict[str, str]]:
+def conversation(record: DecisionStep, fmt: str, conflict: bool | str = False,
+                 v2v_cap: int | None = None) -> list[dict[str, str]]:
     """System + user messages of a decision: the model input, identical to the training prompt."""
-    return to_sample(record, fmt)["messages"][:2]
+    return to_sample(record, fmt, conflict=conflict, v2v_cap=v2v_cap)["messages"][:2]
+
+
+def with_conflict(messages: list[dict[str, str]], conflict: bool | str) -> list[dict[str, str]]:
+    """Frozen evaluation prompts (rendered without it) for a model trained with ``conflict_feature``."""
+    style = conflict_style(conflict)
+    if style is None:
+        return messages
+    return [{**m, "content": add_conflict_feature(m["content"], style)} if m["role"] == "user" else m
+            for m in messages]
+
+
+def with_view(messages: list[dict[str, str]], conflict: bool | str = False,
+              v2v_cap: int | None = None) -> list[dict[str, str]]:
+    """Frozen evaluation prompts (rendered without them) for a model trained with ``model.conflict_feature``
+    and ``model.v2v_cap``: the conflict lines first, then the cap (src/dataset/formats.py cap_v2v_text)."""
+    messages = with_conflict(messages, conflict)
+    if check_v2v_cap(v2v_cap) is None:
+        return messages
+    return [{**m, "content": cap_v2v_text(m["content"], v2v_cap)} if m["role"] == "user" else m
+            for m in messages]
 
 
 def prompt_completion(sample: dict[str, Any]) -> dict[str, Any]:

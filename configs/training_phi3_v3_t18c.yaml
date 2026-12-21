@@ -1,0 +1,64 @@
+# v3 + reasoning text 1.8.0 + conflict feature (2026-12-15).  v3+qa3 got worse than v3 on all three
+# selection seeds (21000-21002: jams, stop rule on 21002), so the base stays v3 (qa 2.0.0) and the next change is
+# the dataset.  Two changes together:
+# * the reasoning text of dataset 1.8.0 (the yield speed written out, "Yield speed: sqrt(...)"); v3 keeps its speed
+#   when the expert slows down in 47-56 % of its yields and its 4 collisions came from there;
+# * the conflict feature: every crossing claim in the prompt also says whether its path conflicts with mine
+#   (path_relation, with the reason, 1.8.0 wording) and the side it comes from (RIGHT_OF), computed like the expert does
+#   (src/dataset/formats.py conflict_feature).  v3 and v3+qa3 got that side wrong in 53-75 % of their priority
+#   sentences, and the jam of v3+qa3 on seed 21002 was two vehicles each yielding to the other.
+#   The question answering of qa 2.0.0 gets the same line (scripts/add_conflict_feature.py ->
+#   data/variants/qa2_conflict, 4036 of 9065 prompts; ids and answers unchanged), so that every prompt
+#   shows the same perception; the frozen evaluation prompts get it at evaluation time (with_conflict).
+# The decisions are the same 12 000 of v3: dataset 1.8.0 built with the class balancing of 1.7.0 (no by_moment), so
+# the same rows and the same seeded subset (ids sha256 c48e0e036b135ccf).  LoRA, bf16, learning rate, seed,
+# inference as v3.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v3_t18c.yaml
+version: 3.2.0
+
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none          # bf16, as v2 (the 4-bit NF4 base degrades the v2 adapter: reports/benchmark/phi3_cot_v2_nf4)
+  conflict_feature: true      # the data below are built with build.conflict_feature: true
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/variants/processed_1.8.0_bal17_conflict
+  out: models/phi3_cot_v3_t18c_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (the same seeded subset as v2, v3 and v3+qa3)
+  extra:                       # + all the question answering of qa 2.0.0, as v3, with the conflict line
+    - {path: data/variants/qa2_conflict/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds
+  root: runs/phi3_cot_v3_t18c
+  rounds: 0

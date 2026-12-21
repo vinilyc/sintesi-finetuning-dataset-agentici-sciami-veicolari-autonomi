@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from src.agents.schema import SCHEMA_VERSION
 from src.dataset.curation import SPLITS, assign_splits, balance, reduce_redundancy
@@ -40,6 +40,12 @@ class BuildConfig(_Config):
     formats: list[str] = Field(default_factory=lambda: list(FORMATS))
     redundancy: Redundancy = Redundancy()
     balance: Balance = Balance()
+    # conflict of every crossing claim in the prompt (formats.conflict_feature);
+    # true = full (reason and side, v3+t18c), result = only yes (crossing) / yes (merge) / no
+    conflict_feature: bool | Literal["full", "result"] = False
+    # at the intersection at most this many crossing claims in full in the prompt, the others in
+    # one summary line (formats.v2v_view); None = no cap
+    v2v_cap: StrictInt | None = Field(None, ge=0)  # strict: a YAML 'true' must not become a cap of 1
 
 
 def build(config: BuildConfig, root: Path, progress=print) -> dict[str, Any]:
@@ -82,7 +88,7 @@ def build(config: BuildConfig, root: Path, progress=print) -> dict[str, Any]:
                 moment = moment_of(r)
                 row_meta = {**meta, "moment": moment} if config.balance.by_moment else meta
                 for fmt in config.formats:
-                    files[(fmt, split)].write(json.dumps(to_sample(r, fmt, row_meta), ensure_ascii=False) + "\n")
+                    files[(fmt, split)].write(json.dumps(to_sample(r, fmt, row_meta, config.conflict_feature, config.v2v_cap), ensure_ascii=False) + "\n")
                 if split == "train":
                     key = (r.scenario, r.action.maneuver.value)
                     train_keys.append((*key, moment) if config.balance.by_moment else key)

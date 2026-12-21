@@ -26,7 +26,7 @@ from typing import Any, Callable, Iterable
 
 from src.agents.policies.merge import merge_urgency
 from src.agents.schema import DecisionStep, NeighborObservation, Relation, Topic
-from src.dataset.formats import SYSTEM_PROMPT, _safe_gap, render_prompt
+from src.dataset.formats import SYSTEM_PROMPT, _safe_gap, render_prompt, v2v_view
 from src.dataset.io import load_episode
 
 VERSION = "1.0.0"
@@ -108,8 +108,15 @@ def _time_label(t: float) -> str:
     return TIME_LABELS[sum(t >= b for b in TIME_BINS)]
 
 
-def _messages(r: DecisionStep) -> list:
+def _messages(r: DecisionStep, v2v_cap: int | None = None) -> list:
+    """Received messages (inbox, then memory); with ``v2v_cap`` those of the capped prompt (formats.v2v_view), so
+    that a question never asks about a claim the prompt does not show in full."""
+    r = v2v_view(r, v2v_cap)[0]
     return list(r.perception.inbox) + (list(r.belief.remembered) if r.belief is not None else [])
+
+
+def _inbox(r: DecisionStep, v2v_cap: int | None = None) -> list:
+    return list(v2v_view(r, v2v_cap)[0].perception.inbox)
 
 
 # --------------------------------------------------------------------------- #
@@ -132,7 +139,7 @@ def s1_nearest(r: DecisionStep, rng: random.Random, **_) -> Candidate | None:
                      {"measures": {i: m for m, i in measured}})
 
 
-def s2_side(r: DecisionStep, rng: random.Random, **_) -> Candidate | None:
+def s2_side(r: DecisionStep, rng: random.Random, v2v_cap: int | None = None, **_) -> Candidate | None:
     """Side of a vehicle that announced its arm over V2V, seen from ego's approach arm."""
     if r.scenario != "unsignalized_intersection":
         return None
@@ -141,7 +148,7 @@ def s2_side(r: DecisionStep, rng: random.Random, **_) -> Candidate | None:
         return None
     i = ARMS.index(mine)
     side = {ARMS[i - 1]: "right", ARMS[(i + 1) % 4]: "left", ARMS[(i + 2) % 4]: "opposite"}
-    arms = {m.sender: m.content.get("origin") for m in _messages(r)
+    arms = {m.sender: m.content.get("origin") for m in _messages(r, v2v_cap)
             if m.topic == Topic.CROSSING and m.sender != r.agent.id and m.content.get("origin") in side}
     if not arms:
         return None
@@ -219,14 +226,14 @@ def t2_time_to_reach(r: DecisionStep, rng: random.Random, **_) -> Candidate | No
                      answer, answer, {"distance": d, "speed": v, "time": round(t, 2)})
 
 
-def t3_arrival_order(r: DecisionStep, rng: random.Random, **_) -> Candidate | None:
+def t3_arrival_order(r: DecisionStep, rng: random.Random, v2v_cap: int | None = None, **_) -> Candidate | None:
     """Own time to the junction at the current speed against the ETA announced in a V2V crossing claim."""
     road, v = r.perception.road, _r(r.perception.ego.speed, 2)
     if r.scenario != "unsignalized_intersection" or road.in_junction or road.distance_to_junction is None or v < 1.0:
         return None
     mine = _r(road.distance_to_junction, 1) / v
-    claims = {m.sender: m.content["eta"] for m in r.perception.inbox
-              if m.topic == Topic.CROSSING and m.sender != r.agent.id and isinstance(m.content.get("eta"), (int, float))}
+    claims = {m.sender: m.content["eta"] for m in _inbox(r, v2v_cap) if m.topic == Topic.CROSSING
+              and m.sender != r.agent.id and isinstance(m.content.get("eta"), (int, float))}
     claims = {s: e for s, e in claims.items() if abs(mine - e) >= 1.5}
     if not claims:
         return None
@@ -284,8 +291,8 @@ GENERATORS = {"S1": s1_nearest, "S2": s2_side, "S3": s3_count, "S4": s4_lane_cha
 # Assembly
 # --------------------------------------------------------------------------- #
 
-def messages(r: DecisionStep, c: Candidate) -> list[dict[str, str]]:
-    user = (f"{render_prompt(r)}\n\nQuestion: {c.question}\nOptions: " + ", ".join(c.options)
+def messages(r: DecisionStep, c: Candidate, v2v_cap: int | None = None) -> list[dict[str, str]]:
+    user = (f"{render_prompt(r, v2v_cap=v2v_cap)}\n\nQuestion: {c.question}\nOptions: " + ", ".join(c.options)
             + f"\n\n{ANSWER_INSTRUCTION}")
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
@@ -296,12 +303,15 @@ def test_episodes(splits_file: Path) -> list[str]:
 
 
 def candidates(records: list[DecisionStep], seed: int, horizon: float, types: Iterable[str] = GENERATORS,
-               generators: dict[str, Callable[..., Candidate | None]] = GENERATORS
+               generators: dict[str, Callable[..., Candidate | None]] = GENERATORS, v2v_cap: int | None = None
                ) -> dict[str, list[tuple[DecisionStep, Candidate]]]:
     """Every applicable question (of ``types``) of every record of one episode, by type.
 
     ``generators`` may extend the benchmark's with training-only question types (src/dataset/qa.py): the
-    benchmark types come first in it, so their questions (and random draws) are the same either way."""
+    benchmark types come first in it, so their questions (and random draws) are the same either way.
+    ``v2v_cap``: the generators that read the received claims see those of the capped prompt; the pairs keep the
+    whole record (render them with ``messages(r, c, v2v_cap)``)."""
+    cap = {} if v2v_cap is None else {"v2v_cap": v2v_cap}
     types = set(types)
     index = {(r.agent.id, round(r.time * 10)): r for r in records}
     out: dict[str, list] = defaultdict(list)
@@ -314,7 +324,7 @@ def candidates(records: list[DecisionStep], seed: int, horizon: float, types: It
         for tid, gen in generators.items():
             if tid not in types:
                 continue
-            c = gen(r, rng, future=future, horizon=horizon)
+            c = gen(r, rng, future=future, horizon=horizon, **cap)
             if c is not None:
                 out[tid].append((r, c))
     return out
@@ -322,7 +332,7 @@ def candidates(records: list[DecisionStep], seed: int, horizon: float, types: It
 
 def select(pool: list[tuple[DecisionStep, Candidate]], qtype: QuestionType, per_type: int, rng: random.Random,
            used: set, max_per_agent: int, fits: Callable[[list[dict[str, str]]], int | None],
-           types: dict[str, QuestionType] = TYPES) -> list[dict[str, Any]]:
+           types: dict[str, QuestionType] = TYPES, v2v_cap: int | None = None) -> list[dict[str, Any]]:
     """Balanced sample of one type: equal share per answer class, spread round-robin over the episodes."""
     by_class: dict[str, dict[str, list]] = defaultdict(lambda: defaultdict(list))
     for r, c in pool:
@@ -343,7 +353,7 @@ def select(pool: list[tuple[DecisionStep, Candidate]], qtype: QuestionType, per_
                     key = (r.episode_id, r.agent.id, r.step)
                     if key in used or per_agent[(r.episode_id, r.agent.id)] >= max_per_agent:
                         continue
-                    msgs = messages(r, c)
+                    msgs = messages(r, c, v2v_cap)
                     tokens = fits(msgs)
                     if tokens is None:
                         continue
@@ -368,19 +378,20 @@ def _record(r: DecisionStep, c: Candidate, msgs: list[dict[str, str]], tokens: i
 
 def build(raw_dir: Path, splits_file: Path, *, seed: int, per_type: int, horizon: float, max_per_agent: int,
           fits: Callable[[list[dict[str, str]]], int | None], types: Iterable[str] = TYPES,
-          progress: Callable[[str], None] = print) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Questions (records with ``messages``) and the manifest of the benchmark."""
+          progress: Callable[[str], None] = print, v2v_cap: int | None = None
+          ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Questions (records with ``messages``) and the manifest of the benchmark (``v2v_cap``: capped prompts)."""
     episodes = test_episodes(splits_file)
     pools: dict[str, list] = defaultdict(list)
     for i, eid in enumerate(episodes, 1):
         scenario = eid.rsplit("_seed", 1)[0]
         ep = load_episode(Path(raw_dir) / scenario / eid)
-        for tid, items in candidates(ep.records, seed, horizon).items():
+        for tid, items in candidates(ep.records, seed, horizon, v2v_cap=v2v_cap).items():
             pools[tid].extend(items)
         progress(f"[{i}/{len(episodes)}] {eid}: {len(ep.records)} records")
     rng, used, questions = random.Random(seed), set(), []
     for tid in types:
-        picked = select(pools[tid], TYPES[tid], per_type, rng, used, max_per_agent, fits)
+        picked = select(pools[tid], TYPES[tid], per_type, rng, used, max_per_agent, fits, v2v_cap=v2v_cap)
         for k, q in enumerate(picked, 1):
             q["id"] = f"{tid}-{k:03d}"
         questions += picked
@@ -393,4 +404,6 @@ def build(raw_dir: Path, splits_file: Path, *, seed: int, per_type: int, horizon
         "counts": {tid: dict(Counter(q["answer_class"] for q in questions if q["type"] == tid)) for tid in types},
         "by_scenario": {tid: dict(Counter(q["scenario"] for q in questions if q["type"] == tid)) for tid in types},
     }
+    if v2v_cap is not None:
+        manifest["v2v_cap"] = v2v_cap
     return questions, manifest

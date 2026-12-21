@@ -37,7 +37,7 @@ def main() -> None:
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     qa, build_cfg = cfg[args.section], cfg["build"]
-    extra = {k: qa[k] for k in ("per_primitive", "restate", "version", "counts", "contrast_share") if k in qa}
+    extra = {k: qa[k] for k in ("per_primitive", "restate", "version", "counts", "contrast_share", "v2v_cap") if k in qa}
     if "types" in qa:
         extra["types"] = tuple(qa["types"])
     from transformers import AutoTokenizer

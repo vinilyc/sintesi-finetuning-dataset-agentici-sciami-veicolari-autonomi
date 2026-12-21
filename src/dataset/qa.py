@@ -227,10 +227,10 @@ def p1_arm_side(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | None:
                        side, {"my_origin": mine, "side": side, "sides": sides})
 
 
-def p2_claim_origin(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | None:
+def p2_claim_origin(r: DecisionStep, rng: random.Random, v2v_cap: int | None = None, **_) -> Q.Candidate | None:
     if r.scenario != "unsignalized_intersection":
         return None
-    claims = {m.sender: m.content for m in Q._messages(r)
+    claims = {m.sender: m.content for m in Q._messages(r, v2v_cap)
               if m.topic == Topic.CROSSING and m.sender != r.agent.id and m.content.get("origin") in Q.ARMS}
     if not claims:
         return None
@@ -240,10 +240,10 @@ def p2_claim_origin(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | N
                        {"vehicle": v, "origin": o, "destination": claims[v].get("destination")})
 
 
-def p3_eta_order(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | None:
+def p3_eta_order(r: DecisionStep, rng: random.Random, v2v_cap: int | None = None, **_) -> Q.Candidate | None:
     if r.scenario != "unsignalized_intersection":
         return None
-    etas = {m.sender: m.content["eta"] for m in r.perception.inbox
+    etas = {m.sender: m.content["eta"] for m in Q._inbox(r, v2v_cap)
             if m.topic == Topic.CROSSING and m.sender != r.agent.id and isinstance(m.content.get("eta"), (int, float))}
     pairs = [(a, b) for a in sorted(etas) for b in sorted(etas) if a < b and abs(etas[a] - etas[b]) >= 0.5]
     if not pairs:
@@ -334,17 +334,18 @@ def p8_side_of_arm(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | No
                        {"my_origin": mine, "other_arm": other, "side": side, "sides": side_map(mine)})
 
 
-def latest_claims(r: DecisionStep) -> dict[str, Any]:
-    """The latest crossing message of every other sender, inbox and memory, as the prompt prints them."""
+def latest_claims(r: DecisionStep, v2v_cap: int | None = None) -> dict[str, Any]:
+    """The latest crossing message of every other sender, inbox and memory, as the prompt prints them
+    (``v2v_cap``: as the capped prompt prints them in full)."""
     latest: dict[str, Any] = {}
-    for m in Q._messages(r):
+    for m in Q._messages(r, v2v_cap):
         if m.topic == Topic.CROSSING and m.sender != r.agent.id and (
                 m.sender not in latest or m.timestamp > latest[m.sender].timestamp):
             latest[m.sender] = m
     return latest
 
 
-def p9_vehicle_side(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | None:
+def p9_vehicle_side(r: DecisionStep, rng: random.Random, v2v_cap: int | None = None, **_) -> Q.Candidate | None:
     """S2's composition on a train scene: my arm (Context), its arm (crossing message), the rotation.
 
     Like S2, on any segment and for any sender of a crossing message: the reference is the arm I came from and
@@ -352,7 +353,7 @@ def p9_vehicle_side(r: DecisionStep, rng: random.Random, **_) -> Q.Candidate | N
     mine = _approaching_from(r)
     if mine is None:
         return None
-    arms = {s: m.content.get("origin") for s, m in latest_claims(r).items()}
+    arms = {s: m.content.get("origin") for s, m in latest_claims(r, v2v_cap).items()}
     arms = {s: o for s, o in arms.items() if o in Q.ARMS and o != mine}  # same arm: no side (queue), as in S2
     if not arms:
         return None
@@ -515,8 +516,8 @@ def _priority_text(why: str, other: Claim, me: Claim) -> str:
     return why  # emergency, committed: no number
 
 
-def p11_entry(r: DecisionStep, rng: random.Random, future: Callable[[float], DecisionStep | None], **_
-              ) -> Q.Candidate | None:
+def p11_entry(r: DecisionStep, rng: random.Random, future: Callable[[float], DecisionStep | None],
+              v2v_cap: int | None = None, **_) -> Q.Candidate | None:
     """T5's question on a train scene, labelled by the observed entry, kept only where the prompt determines it."""
     h = rng.choice(ENTRY_HORIZONS)
     observed = Q.t5_junction_entry(r, rng, future=future, horizon=h)
@@ -525,6 +526,8 @@ def p11_entry(r: DecisionStep, rng: random.Random, future: Callable[[float], Dec
     why = entry_evidence(r, h)
     if why is None or why["prediction"] != observed.answer:  # undetermined, or one of the rare exceptions
         return None
+    if v2v_cap is not None and any(b["vehicle"] not in latest_claims(r, v2v_cap) for b in why.get("blockers", ())):
+        return None  # the answer would name a vehicle whose claim the capped prompt does not show in full
     reachable = why["reach"] >= why["distance"] + REACH_MARGIN
     cls = f"{observed.answer}-{why['rule']}" + ("-reach" if observed.answer == "no" and reachable else "")
     if cls not in ENTRY_SHARES:  # e.g. far-short can never be within reach
@@ -907,14 +910,16 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
           max_per_agent: int, fits: Callable[[list[dict[str, str]]], int | None],
           types: tuple[str, ...] = TRAIN_TYPES, per_primitive: int | None = None, restate: bool = False,
           counts: dict[str, int] | None = None, contrast_share: float = 0.0,
-          version: str = VERSION, progress: Callable[[str], None] = print) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+          version: str = VERSION, progress: Callable[[str], None] = print,
+          v2v_cap: int | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Chat samples (system, user, assistant) of the trained question types for the episodes of ``split``.
 
     ``types``: benchmark types of TRAIN_TYPES and primitives (``per_primitive`` each, default ``per_type``);
     ``restate``: every answer opens with the criterion of the question.  The defaults give version 1.0.0.
     Version 3.0.0: ``counts`` per type of V3_TYPES, ``contrast_share`` of the P9/P11 scenes also asked as
     P2/P10.  The V3 types come last and draw from their own random streams, so the samples of the other types
-    are those of version 2.0.0, byte for byte (only their order in the file changes)."""
+    are those of version 2.0.0, byte for byte (only their order in the file changes).
+    ``v2v_cap``: prompts with the V2V cap (formats.v2v_view), questions only on the claims they show in full."""
     global _NAMED_DISTANCES
     _NAMED_DISTANCES = tuple(int(x) for x in version.split(".")) >= (4, 0, 0)
     held_out = set(Q.TYPES) - set(TRAIN_TYPES)
@@ -928,7 +933,7 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
     for i, eid in enumerate(episodes, 1):
         ep = load_episode(Path(raw_dir) / eid.rsplit("_seed", 1)[0] / eid)
         keep, keep3 = random.Random(f"{seed}/keep/{eid}"), random.Random(f"{seed}/keep3/{eid}")
-        found = Q.candidates(ep.records, seed, 3.0, types, ALL_GENERATORS)
+        found = Q.candidates(ep.records, seed, 3.0, types, ALL_GENERATORS, v2v_cap)
         # the earlier types in the order 2.0.0 met them, then the V3 types: the draws of keep are those of 2.0.0
         for tid in [t for t in found if t not in V3_TYPES] + [t for t in V3_TYPES if t in found]:
             by_class = defaultdict(list)
@@ -957,15 +962,16 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
                     sub = [(r, c) for r, c in pools[tid] if c.cls == cls
                            and per_agent[(r.episode_id, r.agent.id)] < max_per_agent
                            and all(abs(r.time - t) >= MIN_GAP_S for t in steps[(r.episode_id, r.agent.id)])]
-                    got = _spread_by_distance(sub, cls, round(n * share), rng3, used, fits)
+                    got = _spread_by_distance(sub, cls, round(n * share), rng3, used, fits, v2v_cap)
                     for q in got:
                         per_agent[(q["episode_id"], q["agent_id"])] += 1
                         steps[(q["episode_id"], q["agent_id"])].append(q["time"])
                     picked += got
             else:
-                picked = Q.select(pools[tid], ALL_TYPES[tid], n, rng3, used, max_per_agent, fits, ALL_TYPES)
+                picked = Q.select(pools[tid], ALL_TYPES[tid], n, rng3, used, max_per_agent, fits, ALL_TYPES, v2v_cap)
             if tid == "P9":  # a share of the scenes with neutral ids: the arm only from the message field
-                picked = [_neutral_question(records[(q["episode_id"], q["agent_id"], q["step"])], q, seed, fits, restate)
+                picked = [_neutral_question(records[(q["episode_id"], q["agent_id"], q["step"])], q, seed, fits,
+                                            restate, v2v_cap)
                           if rng3.random() < NEUTRAL_ID_SHARE else q for q in picked]
             if tid in CONTRAST and contrast_share:
                 k = round(contrast_share * len(picked))
@@ -977,7 +983,7 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
                 rest = [q for q in picked if not first(q)]
                 for q in diverging[:k] + rng3.sample(rest, max(0, k - len(diverging))):
                     r, c = q.pop("_scene", None) or records[(q["episode_id"], q["agent_id"], q["step"])]
-                    t = _contrast_question(r, c, seed, fits, restate)
+                    t = _contrast_question(r, c, seed, fits, restate, v2v_cap)
                     if t is not None:
                         t["id_suffix"] = q.get("id_suffix", "")
                         t["agent_id"] = q["agent_id"]
@@ -986,11 +992,11 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
                 q.pop("_scene", None)
         else:
             n = per_type if tid in Q.TYPES or per_primitive is None else per_primitive
-            picked = Q.select(pools[tid], ALL_TYPES[tid], n, rng, used, max_per_agent, fits, ALL_TYPES)
+            picked = Q.select(pools[tid], ALL_TYPES[tid], n, rng, used, max_per_agent, fits, ALL_TYPES, v2v_cap)
             if tid in COUNTERFACTUAL_TYPES:
                 for q in rng.sample(picked, round(counterfactual_share * len(picked))):
                     r, c = records[(q["episode_id"], q["agent_id"], q["step"])]
-                    t = _twin_question(r, c, tid, seed, fits, restate)
+                    t = _twin_question(r, c, tid, seed, fits, restate, v2v_cap)
                     if t is not None:
                         twins.append(t)
         samples += ([_sample(q, "original") for q in picked] + [_sample(q, "twin") for q in twins]
@@ -1016,11 +1022,14 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
                          # benchmark types still never asked verbatim, but whose procedure is now trained
                          "procedure_trained": {"S2": ["P8", "P9"], "T5": ["P10", "P11"]},
                          "held_out_untrained": [t for t in Q.TYPES if t not in trained and t not in ("S2", "T5")]})
+    if v2v_cap is not None:
+        manifest["v2v_cap"] = v2v_cap
     return samples, manifest
 
 
 def _spread_by_distance(sub: list[tuple[DecisionStep, Q.Candidate]], cls: str, n: int, rng: random.Random,
-                        used: set, fits: Callable[[list[dict[str, str]]], int | None]) -> list[dict[str, Any]]:
+                        used: set, fits: Callable[[list[dict[str, str]]], int | None],
+                        v2v_cap: int | None = None) -> list[dict[str, Any]]:
     """``n`` P11 questions of class ``cls`` spread as evenly as the pool allows over bands of distance x margin.
 
     Without it each class keeps the distances and margins where it is most frequent (yes near the line and well
@@ -1046,28 +1055,32 @@ def _spread_by_distance(sub: list[tuple[DecisionStep, Q.Candidate]], cls: str, n
     got, taken = [], set()  # one question per vehicle and class, across the bands too
     for b in sorted(quota):
         band = [(r, c) for r, c in bands[b] if (r.episode_id, r.agent.id) not in taken]
-        new = Q.select(band, one, quota[b], rng, used, 1, fits, ALL_TYPES)
+        new = Q.select(band, one, quota[b], rng, used, 1, fits, ALL_TYPES, v2v_cap)
         taken.update((q["episode_id"], q["agent_id"]) for q in new)
         got += new
     if len(got) < n:
         rest = [(r, c) for r, c in sub if (r.episode_id, r.agent.id) not in taken]
-        got += Q.select(rest, one, n - len(got), rng, used, 1, fits, ALL_TYPES)
+        got += Q.select(rest, one, n - len(got), rng, used, 1, fits, ALL_TYPES, v2v_cap)
     return got
 
 
 def _neutral_question(scene: tuple[DecisionStep, Q.Candidate], q: dict[str, Any], seed: int,
-                      fits: Callable[[list[dict[str, str]]], int | None], restate: bool) -> dict[str, Any]:
-    """The P9 question ``q`` on its scene with neutral vehicle ids (id suffix -nid); ``q`` itself if it does not fit."""
+                      fits: Callable[[list[dict[str, str]]], int | None], restate: bool,
+                      v2v_cap: int | None = None) -> dict[str, Any]:
+    """The P9 question ``q`` on its scene with neutral vehicle ids (id suffix -nid); ``q`` itself if it does not fit
+    (or if, with ``v2v_cap``, the new ids leave its vehicle out of the claims in full: the id is a tie-break)."""
     r, c = scene
     rng = random.Random(f"{seed}/nid/{r.episode_id}/{r.agent.id}/{r.step}")
     r2, mapping = neutral_ids(r, rng)
+    if v2v_cap is not None and mapping[c.facts["vehicle"]] not in latest_claims(r2, v2v_cap):
+        return q
     f = {**c.facts, "vehicle": mapping[c.facts["vehicle"]], "id_names_arm": False}
     f.pop("reasoning", None)
     c2 = reword(r2, Q.Candidate("P9", c.question, list(c.options), c.answer, c.cls, f),
                 random.Random(f"{seed}/word/{r.episode_id}/{r.agent.id}/{r.step}"), restate)
     c2.options = list(c.options)
     c2.facts["reasoning"] = reasoning(r2, c2, restate)
-    msgs = Q.messages(r2, c2)
+    msgs = Q.messages(r2, c2, v2v_cap)
     tokens = fits(msgs)
     if tokens is None:
         return q
@@ -1077,7 +1090,8 @@ def _neutral_question(scene: tuple[DecisionStep, Q.Candidate], q: dict[str, Any]
 
 
 def _contrast_question(r: DecisionStep, c: Q.Candidate, seed: int,
-                       fits: Callable[[list[dict[str, str]]], int | None], restate: bool) -> dict[str, Any] | None:
+                       fits: Callable[[list[dict[str, str]]], int | None], restate: bool,
+                       v2v_cap: int | None = None) -> dict[str, Any] | None:
     """The scene of a P9 (P11) question asked as P2 (P10): same context, a different question and answer."""
     f = c.facts
     if c.type == "P9":
@@ -1092,7 +1106,7 @@ def _contrast_question(r: DecisionStep, c: Q.Candidate, seed: int,
     else:
         return None
     c2 = reword(r, c2, random.Random(f"{seed}/contrast/{r.episode_id}/{r.agent.id}/{r.step}"), restate)
-    msgs = Q.messages(r, c2)
+    msgs = Q.messages(r, c2, v2v_cap)
     tokens = fits(msgs)
     if tokens is None:
         return None
@@ -1100,20 +1114,22 @@ def _contrast_question(r: DecisionStep, c: Q.Candidate, seed: int,
 
 
 def _twin_question(r: DecisionStep, c: Q.Candidate, tid: str, seed: int,
-                   fits: Callable[[list[dict[str, str]]], int | None], restate: bool = False) -> dict[str, Any] | None:
+                   fits: Callable[[list[dict[str, str]]], int | None], restate: bool = False,
+                   v2v_cap: int | None = None) -> dict[str, Any] | None:
     """The question of ``c`` on the counterfactual scene, same wording and option order, flipped answer."""
     rng = random.Random(f"{seed}/twin/{r.episode_id}/{r.agent.id}/{r.step}")
     r2 = twin(r, c, rng)
     if r2 is None:
         return None
-    raw = Q.GENERATORS[tid](r2, random.Random(0), future=lambda dt: None, horizon=3.0)
+    raw = Q.GENERATORS[tid](r2, random.Random(0), future=lambda dt: None, horizon=3.0,
+                            **({} if v2v_cap is None else {"v2v_cap": v2v_cap}))
     if raw is None or raw.answer == c.answer:
         return None
     c2 = Q.Candidate(tid, c.question, [o for o in c.options], raw.answer, raw.cls, dict(raw.facts))
     if set(c2.options) != set(raw.options):
         return None
     c2.facts["reasoning"] = reasoning(r2, c2, restate)
-    msgs = Q.messages(r2, c2)
+    msgs = Q.messages(r2, c2, v2v_cap)
     tokens = fits(msgs)
     if tokens is None:
         return None

@@ -86,13 +86,15 @@ def main() -> None:
                              f"{cfg.model.format!r}")
         print(f"using {model.name}", flush=True)
         controller = LearnedController(model.complete, cfg.model.format,
-                                       cfg.inference.shield and not args.no_shield)
+                                       cfg.inference.shield and not args.no_shield, cfg.model.conflict_feature,
+                                       cfg.model.v2v_cap)
     elif not args.expert:
         adapter = args.adapter or default_adapter(cfg)
         print(f"loading {adapter} ...", flush=True)
         model = DecisionModel(cfg.model.base, adapter, cfg.inference)
         controller = LearnedController(model.complete, cfg.model.format,
-                                       cfg.inference.shield and not args.no_shield)
+                                       cfg.inference.shield and not args.no_shield, cfg.model.conflict_feature,
+                                       cfg.model.v2v_cap)
     if args.carla:
         from src.simulation.cosim import CAMERA, CarlaCoSimulation
 
