@@ -88,9 +88,11 @@ def _ix_row(i: int, segment: str, inbox: int = 0, queued: bool = False, moment: 
 
 
 def test_decision_states():
-    assert decision_states(_ix_row(0, "exit")) == {"exit"}
-    assert decision_states(_ix_row(0, "exit", inbox=12)) == {"exit", "exit_busy"}
-    assert decision_states(_ix_row(0, "approach", queued=True)) == {"approach", "queue"}
+    r = f"moment:{ROUTINE}"
+    assert decision_states(_ix_row(0, "exit")) == {"exit", r}
+    assert decision_states(_ix_row(0, "exit", inbox=12)) == {"exit", "exit_busy", r}
+    assert decision_states(_ix_row(0, "approach", queued=True)) == {"approach", "queue", r}
+    assert "moment:ix_deadlock" in decision_states(_ix_row(0, "approach", moment="ix_deadlock"))
     assert decision_states({"meta": {}, "messages": [{"content": ""}, {"content": "no context"}]}) == set()
 
 
@@ -108,3 +110,11 @@ def test_stratified_subsample_state_floors():
     with pytest.raises(ValueError):  # floors beyond a scenario share
         stratified_subsample(rows, 100, seed=3, quota=60, floors=floors,
                              shares={"unsignalized_intersection": 0.5, "lane_merge": 0.5})
+
+
+def test_stratified_subsample_moment_floor():
+    """A floor on a moment (v6: the lane-merge rows where the virtual-leader rule opens no gap) beyond its quota."""
+    rows = [_ix_row(i, "approach", moment="ix_deadlock" if i < 200 else ROUTINE) for i in range(1000)]
+    sub = stratified_subsample(rows, 100, seed=3, quota=20,
+                               floors={"unsignalized_intersection/moment:ix_deadlock": 50})
+    assert len(sub) == 100 and Counter(r["meta"]["moment"] for r in sub)["ix_deadlock"] >= 50

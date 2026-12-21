@@ -1,4 +1,4 @@
-"""Checks of a new reasoning version of the dataset (1.7.0 -> 1.8.0): same decisions, correct new texts.
+"""Checks of a new reasoning version of the dataset (now 1.8.0 -> 1.9.0): same decisions, correct new texts.
 
 1. identity: every record of the new raw traces equals the old one except the text of the reasoning steps
    (perception, belief, options, decision, action, outcome, metadata);
@@ -13,9 +13,9 @@
 
 Writes ``<out>/validation.md`` and ``<out>/validation.json``; exit code 1 if a check of 1-3 fails.
 
-    python scripts/validate_reasoning.py --old data/backup/raw_1.7.0 --new data/raw --processed data/processed \
-        --config configs/training_phi3_v4.yaml --baseline data/backup/processed_1.7.0 \
-        --tokenizer microsoft/Phi-3-mini-4k-instruct --out reports/quality/dataset_1_8
+    python scripts/validate_reasoning.py --old data/backup/raw_1.8.0 --new data/raw --processed data/processed \
+        --config configs/training_phi3_v6.yaml --baseline data/backup/processed_1.7.0 \
+        --tokenizer microsoft/Phi-3-mini-4k-instruct --out reports/quality/dataset_1_9
 """
 
 from __future__ import annotations
@@ -30,15 +30,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.agents.policies.intersection import movements_conflict, side_map  # noqa: E402
+from src.agents.policies.intersection import _IN, _OUT, movements_conflict, side_map, side_of  # noqa: E402
 from src.dataset.moments import ROUTINE  # noqa: E402
 
 MOVE = r"([NESW])->([NESW])"
 PATH = re.compile(rf"My path {MOVE}: (left .*?; right .*?)\. A path from one side")
 NOT_CONFLICTING = re.compile(r"Not conflicting: (.*)\.$")
 FREE_ITEM = re.compile(r"((?:ag|bg)_\w+) \(([NESW]) and ([NESW]) both on my (left|right)\)")
-INFER = re.compile(rf"((?:ag|bg)_\w+) \({MOVE}, ETA [^;)]*; (crosses: my (left|right) to my (left|right)|merges: "
-                   rf"also exits to ([NESW]))\)")
+INFER = re.compile(rf"((?:ag|bg)_\w+) \({MOVE}, ETA [^;)]*; (crosses: ([NESW]) on my (left|right), ([NESW]) on my "
+                   rf"(left|right)|merges: also exits to ([NESW]))\)")
 GROUP = re.compile(r"(?:I also go before|I should also go before|Also before me:) (.*?), (?:all )?conflicting "
                    r"with my path")
 GROUP_ITEM = re.compile(r"((?:ag|bg)_\w+) \(ETA ")
@@ -152,6 +152,10 @@ def check_texts(new: Path, report: dict) -> None:
                         bad("conflict_claim", where, t)
                     if item[4].startswith("merges") and mv[1] != me[1]:
                         bad("merge_claim", where, t)
+                    if item[4].startswith("crosses") and (
+                            (item[5], item[7]) != mv or item[6] != side_of(me, _IN[mv[0]])
+                            or item[8] != side_of(me, _OUT[mv[1]])):
+                        bad("cross_sides", where, t)
                     if known.get(item[1]) not in (None, mv):
                         bad("claim_movement", where, t)
                 g = GROUP.search(t)
@@ -242,7 +246,7 @@ def check_moments(processed: Path, config: Path | None, baseline: Path | None, t
 
 def markdown(report: dict) -> str:
     idt, txt = report["identity"], report["texts"]
-    md = ["# Validazione del ragionamento 1.8.0", "",
+    md = ["# Validazione del ragionamento 1.9.0", "",
           f"Esito: **{'OK' if idt['ok'] and txt['ok'] else 'ERRORI'}**", "",
           "## 1. Stesse decisioni", "",
           f"- record confrontati: {idt.get('records', 0)}; testo del ragionamento cambiato in "

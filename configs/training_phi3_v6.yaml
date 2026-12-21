@@ -1,0 +1,71 @@
+# O5, sixth fine-tuning of Phi-3-mini (v6): v5 on dataset 1.9.0 and qa 4.0.0, plus a floor on the lane-merge rows
+# where the virtual-leader rule opens no gap.  Regression prompts built from the closed-loop failures
+# (scripts/build_regression_set.py, scripts/eval_regression.py, 2026-12-10):
+# * intersection, yield to a non-conflicting vehicle (v5: 57 wrong holds of 60): in 34 the answer called a path with
+#   both ends on one side "crosses: my left to my right".  1.9.0 names the arms: "crosses: S on my left, W on my right";
+# * lane merge, gap opened for a merger the rule ignores (v5: 59 of 60, v3: 55): the reasoning mentioned a merger
+#   only when the rule opened a gap.  1.9.0 writes the comparisons also when it does not ("no gap to open", moment
+#   lm_no_gap: 1630 train rows, floor 500 here, against 250 rows of lm_merger_ahead);
+# * T3 (v4 0.673, v5 0.653, v3 0.840): caused by the qa3 P10/P11 rows (causal probe).  qa 4.0.0 is qa3 with the
+#   P10/P11 comparisons naming the two distances.
+# Same simulation and actions as 1.8.0 (552 030 records checked): splits, qa-qa3 and the domain benchmark are
+# byte-identical, the test/val prompts and maneuvers too, so v3-v6 are compared on the same questions.
+# Run: python scripts/train_sft.py --config configs/training_phi3_v6.yaml
+version: 6.0.0
+model:
+  base: microsoft/Phi-3-mini-4k-instruct    # revision f39ac1d
+  format: cot
+  max_length: 4096
+  quantization: none
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear
+
+sft:
+  data: data/processed
+  out: models/phi3_cot_v6_round_00
+  epochs: 1
+  max_samples: 12000           # decisions (data/processed/cot, dataset 1.9.0)
+  moment_quota: 250            # up to 250 rows of every rare (scenario, moment), then random rows (1.8.0)
+  moment_episode_share: 0.25   # at most 62 of them from one episode (emergency yield: 64% from seed 2087)
+  state_floors:                # v5: at least these rows per state (data.decision_states), in this order
+    unsignalized_intersection/exit_busy: 250   # exit with 12+ inbox messages (257 in the split)
+    unsignalized_intersection/exit: 1026       # the v3 subset
+    unsignalized_intersection/junction: 456    # the v3 subset
+    unsignalized_intersection/queue: 1241      # kept at the v4 number (the floors above would cut it to 969)
+    lane_merge/moment:lm_no_gap: 500           # v6: no gap to open (open_gap rows ~800, lm_merger_ahead 250)
+  scenario_shares:             # the mix of the v2/v3 decisions: 3900 / 5867 / 2233 of 12 000
+    lane_merge: 0.325
+    unsignalized_intersection: 0.48892
+    adaptive_convoy: 0.18608
+  extra:                       # + all the question answering of qa 4.0.0: qa3 with the P10/P11 distances named
+    - {path: data/qa4/train.jsonl}
+  learning_rate: 2.0e-4
+  batch_size: 1
+  grad_accum: 16
+  warmup_ratio: 0.03
+  seed: 42
+  save_steps: 50
+
+inference:
+  max_new_tokens: 1024
+  max_batch: 4
+  cache_len: 4096
+  single_bucket: true
+  shield: true
+  quantization: none
+
+benchmark:                    # closed-loop demo episodes (O6), never used for training
+  duration: 180.0
+  open_loop_samples: 600
+  scenarios:
+    lane_merge: {seed_start: 9100, nominal: 1, random: 2}
+    unsignalized_intersection: {seed_start: 9200, nominal: 1, random: 2}
+    adaptive_convoy: {seed_start: 9300, nominal: 1, random: 2}
+
+loop:                         # no self-improvement rounds for O5
+  root: runs/phi3_cot_v6
+  rounds: 0

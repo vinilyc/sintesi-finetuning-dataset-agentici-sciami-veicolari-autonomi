@@ -136,8 +136,9 @@ valutando un modello.
 | 1.4.0–1.6.0 | protocollo di immissione 2.0 e 3.0 (beacon, leader virtuale, cerniera, veicolo fermo troppo vicino) | stalli fra veicoli in immissione e mainline |
 | 1.7.0 | il ragionamento mostra i conti sui valori percepiti, opzioni in ordine di priorità senza utilità, elenchi di al massimo 3 veicoli; domande di addestramento (`data/qa`) | il modello copiava etichette e priorità invece di calcolare ([phi3_v2.md](../addestramento/phi3_v2.md)) |
 | 1.8.0 | stesse decisioni della 1.7.0; all'incrocio il ragionamento dice quali claim sono in conflitto con il mio percorso e perché (lati del percorso) e calcola la velocità per cedere il passo; il car following scrive `target = min(..., velocità desiderata)`; train bilanciato per (scenario, manovra, momento), con `meta.moment` | in closed loop il v3 dava la precedenza a veicoli non in conflitto e cedeva il passo senza rallentare; i momenti rari avevano poche decine di esempi nelle 12 000 decisioni ([report 1.8.0](../../reports/quality/dataset_1_8/README.md)) |
+| 1.9.0 | stesse decisioni della 1.8.0; all'incrocio il ragionamento nomina i due bracci e il loro lato (`crosses: S on my left, W on my right`); nella fusione scrive i confronti della regola del leader virtuale anche quando non apre lo spazio (momento `lm_no_gap`) | nelle prove di regressione il v5 cedeva a veicoli non in conflitto chiamando "crosses" percorsi con i due estremi dallo stesso lato, e apriva lo spazio per veicoli della rampa che la regola ignora ([validazione 1.9.0](../../reports/quality/dataset_1_9/validation.md)) |
 
-Composizione della versione corrente (1.8.0). La simulazione è quella della 1.6.0; i conteggi dopo la riduzione
+Composizione della versione 1.8.0, quella registrata in DVC. La simulazione è quella della 1.6.0; i conteggi dopo la riduzione
 della ridondanza cambiano di poco perché la firma delle sequenze ripetute include il testo della motivazione:
 
 | | Convoglio adattivo | Fusione di corsie | Incrocio senza semaforo | Totale |

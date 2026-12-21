@@ -51,6 +51,7 @@ MOMENTS: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ("lm_promise", "lane_merge", ("I promised",)),
     ("lm_lane_end", "lane_merge", ("acceleration lane ends in",)),
     ("lm_merger_ahead", "lane_merge", ("is merging",)),
+    ("lm_no_gap", "lane_merge", ("no gap to open",)),  # 1.9.0: a merger ahead for which the rule opens no gap
     # convoy
     ("cv_cut_in", "adaptive_convoy", ("cut in between",)),
     ("cv_hard_slowdown", "adaptive_convoy", ("much slower (closing",)),

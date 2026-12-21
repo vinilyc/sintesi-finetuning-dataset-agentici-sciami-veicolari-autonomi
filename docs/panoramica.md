@@ -149,8 +149,9 @@ raccontare, perché mostra il ciclo dati → modello → analisi degli errori �
 | 1.4.0–1.6.0 | stalli in immissione fra veicolo fermo e mainline | protocollo di immissione 2.0 e 3.0 |
 | 1.7.0 | il modello copiava etichette ("Risk is low") e priorità costanti ("stop=7") senza fare i conti | il ragionamento mostra i conti (es. `40.0 - 3 x 5.00 = 25.0 m >= safe gap 22.1 m`); elenchi di veicoli di al massimo 3 nomi (con elenchi lunghi il modello andava in loop) |
 | 1.8.0 | in closed loop il v3 dava la precedenza a veicoli il cui percorso non incrocia il suo e cedeva il passo senza rallentare; i casi rari (mezzo di soccorso, stallo) avevano poche decine di esempi | il ragionamento dice quali veicoli sono in conflitto e perché (lati del mio percorso) e calcola la velocità per cedere; bilanciamento e scelta delle 12.000 decisioni per momento raro ([report](../reports/quality/dataset_1_8/README.md)) |
+| 1.9.0 | nelle prove di regressione il v5 cedeva a veicoli non in conflitto e apriva lo spazio per veicoli della rampa che la regola ignora | il ragionamento nomina i due bracci e il loro lato; nella fusione scrive i confronti anche quando non c'è spazio da aprire ([validazione](../reports/quality/dataset_1_9/validation.md)) |
 
-In 1.7.0 e in 1.8.0 cambia **solo il testo**: le decisioni sono identiche alla versione precedente, verificato
+In 1.7.0, 1.8.0 e 1.9.0 cambia **solo il testo**: le decisioni sono identiche alla versione precedente, verificato
 rigenerando tutti gli
 episodi.
 

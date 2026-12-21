@@ -68,9 +68,9 @@ dvc repro validate                                   # genera, cura e valida il 
 python scripts\build_qa.py --section qa2             # domande di addestramento con le primitive
 python scripts\build_qa.py --section qa3             # qa 3.0.0: qa2 + procedure di S2/T5 (P8-P11), per il v4
 python scripts\validate_qa.py --determinability      # controlli di qa3 contro qa2 (reports/quality/qa3)
-python scripts\validate_reasoning.py --old data\backup\raw_1.7.0 --new data\raw --processed data\processed `
-    --config configs\training_phi3_v4.yaml --baseline data\backup\processed_1.7.0 `
-    --tokenizer microsoft/Phi-3-mini-4k-instruct --out reports\quality\dataset_1_8   # dataset 1.8.0
+python scripts\validate_reasoning.py --old data\backup\raw_1.8.0 --new data\raw --processed data\processed `
+    --config configs\training_phi3_v6.yaml --baseline data\backup\processed_1.7.0 `
+    --tokenizer microsoft/Phi-3-mini-4k-instruct --out reports\quality\dataset_1_9   # dataset 1.9.0
 python scripts\build_benchmark.py                    # benchmark di dominio (episodi di test)
 python scripts\train_sft.py --config configs\training_phi3_v4.yaml
 python scripts\eval_benchmark.py --model-config configs\training_phi3_v4.yaml `

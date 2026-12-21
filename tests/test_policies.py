@@ -188,7 +188,7 @@ def test_side_map_and_relation_texts():
     assert side_map(("N", "S")) == "left exit N, arm E, entry S; right arm W"
     assert side_map(("N", "W")).endswith("right nothing")  # a right turn crosses nobody
     assert path_relation(("N", "S"), ("S", "E"))[1] == "S and E both on my left"
-    assert path_relation(("N", "S"), ("W", "E"))[1] == "crosses: my right to my left"
+    assert path_relation(("N", "S"), ("W", "E"))[1] == "crosses: W on my right, E on my left"
     assert path_relation(("N", "W"), ("E", "W"))[1] == "merges: also exits to W"
 
 
@@ -200,7 +200,7 @@ def test_yield_speed_is_computed_in_the_reasoning(rng):
     line = next(s.text for s in reasoning.steps if s.text.startswith("Yield speed"))
     assert f"= {action.target_speed:.1f} m/s (now 12.0 m/s)" in line
     assert action.target_speed < 12.0
-    assert any("ag_E_0 (E->W, ETA 0.5s, committed; crosses: my left to my right) goes before me"
+    assert any("ag_E_0 (E->W, ETA 0.5s, committed; crosses: E on my left, W on my right) goes before me"
                in s.text for s in reasoning.steps)
 
 

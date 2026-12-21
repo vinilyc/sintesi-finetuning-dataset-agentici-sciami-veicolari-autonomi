@@ -134,7 +134,9 @@ def path_relation(me: tuple[str, str], other: tuple[str, str]) -> tuple[bool, st
     a, b = side_of(me, _IN[other[0]]), side_of(me, _OUT[other[1]])
     if a == b:
         return False, f"{other[0]} and {other[1]} both on my {a}"
-    return True, f"crosses: my {a} to my {b}"
+    # 1.9.0: the two arms and their sides, like the not-conflicting case (it was "crosses: my left to my right",
+    # which v5 wrote also for paths with both ends on one side)
+    return True, f"crosses: {other[0]} on my {a}, {other[1]} on my {b}"
 
 
 # my priority over several vehicles for the same rule: one sentence for all of them

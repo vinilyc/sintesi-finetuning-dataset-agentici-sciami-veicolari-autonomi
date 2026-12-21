@@ -44,15 +44,17 @@ def decision_states(row: dict[str, Any]) -> set[str]:
 
     The road segment printed in the prompt (``segment=approach|junction|exit``), ``queue`` for an approach
     decision queued behind a vehicle of the same lane, and ``<segment>_busy`` when the inbox holds at least
-    :data:`BUSY_INBOX` messages.  The closed loop of v4 (seed 20000) stopped vehicles already on the exit when
+    :data:`BUSY_INBOX` messages; ``moment:<name>`` for the moment of the row (meta.moment, v6).  The closed loop of v4 (seed 20000) stopped vehicles already on the exit when
     their inbox was full: the moment balancing of 1.8.0 had cut the routine exit rows (474 against 1026 in v3).
     """
     prompt = row["messages"][1]["content"] if len(row.get("messages", [])) > 1 else ""
+    moment = row.get("meta", {}).get("moment")
+    base = {f"moment:{moment}"} if moment else set()  # v6: a floor on a moment, beyond its quota
     m = re.search(r"segment=(\w+)", prompt)
     if m is None:
-        return set()
+        return base
     seg = m.group(1)
-    states = {seg}
+    states = {seg} | base
     if seg == "approach" and "I am queued behind" in row["messages"][2]["content"]:
         states.add("queue")
     if row.get("meta", {}).get("n_messages_in", 0) >= BUSY_INBOX:

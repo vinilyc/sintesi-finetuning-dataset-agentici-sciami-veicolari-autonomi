@@ -434,7 +434,7 @@ class MergeAgent(VehicleAgent):
         v = p.ego.speed
         lead = nearest(p, Relation.LEAD)
         lead_gap = gap_of(lead) if lead is not None else float("inf")
-        best = None
+        best = None  # the nearest merger in front of me (beyond my leader too: then the line says why I ignore it)
         for sender, c, x in self._beacons():
             speed = c["speed"]
             if c.get("segment") != "accel":
@@ -442,21 +442,32 @@ class MergeAgent(VehicleAgent):
             gap = x - p.ego.x - p.ego.length
             if self._too_close(gap, speed):
                 continue
-            if 0 < gap < lead_gap and (best is None or gap < best[1]):
+            if 0 < gap and (best is None or gap < best[1]):
                 best = (sender, gap, speed)
         if best is None:
             return
         merger, gap, speed = best
+        # 1.9.0: the comparisons of the rule are written also when it does not open a gap; the reasoning used to
+        # mention a merger only when it did, and the models opened a gap for any merger on the acceleration lane
+        if gap >= lead_gap:
+            rb.infer(f"{merger} on the acceleration lane is {gap:.1f} m ahead, beyond my leader {lead.id} "
+                     f"({lead_gap:.1f} m): it merges in front of my leader, no gap to open.")
+            return
         safe = safe_gap(v, speed, self.profile)
         if gap < safe:  # open the gap within a few seconds, not by drifting back slowly
             target = max(0.0, speed - min(MAX_ALIGN, (safe - gap) / ALIGN_TIME + 0.5))
         else:
             target = follow_target(v, gap, speed, self.profile, cruise)
         own = cruise if lead is None else follow_target(v, gap_of(lead), lead.speed, self.profile, cruise)
-        if target < min(own, cruise) - 0.5:
-            rb.infer(f"{merger} is merging {gap:.1f} m ahead of me (projected on my lane, {speed:.1f} m/s).")
+        mine = min(own, cruise)
+        if target < mine - 0.5:
+            rb.infer(f"{merger} is merging {gap:.1f} m ahead of me (projected on my lane, {speed:.1f} m/s): "
+                     f"following it gives {target:.1f} m/s, more than 0.5 m/s below my own target {mine:.1f} m/s.")
             rb.option(Maneuver.OPEN_GAP, target, 7.2, note=f"Follow {merger} as if it were in front of me, "
                                                            "so that its gap opens before it merges.")
+        else:
+            rb.infer(f"{merger} on the acceleration lane is {gap:.1f} m ahead ({speed:.1f} m/s): following it gives "
+                     f"{target:.1f} m/s, not more than 0.5 m/s below my own target {mine:.1f} m/s: no gap to open.")
 
     def _stuck_merger(self, p: Perception) -> tuple[str, float] | None:
         """The nearest merger stopped at the end of the acceleration lane ahead of me, and its distance [m].

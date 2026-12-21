@@ -70,7 +70,7 @@ from src.agents.schema import DecisionStep, NeighborObservation, Relation, Topic
 from src.benchmark import questions as Q
 from src.dataset.io import load_episode
 
-VERSION = "1.0.0"  # without primitives and restatement; 2.0.0 with them, 3.0.0 with P8-P11 (build(..., version=...))
+VERSION = "1.0.0"  # without primitives and restatement; 2.0.0 with them, 3.0.0 with P8-P11, 4.0.0 with the P10/P11 distances named (build(..., version=...))
 MAX_TWIN_DISTANCE = 250.0  # [m] to the junction / lane end in a counterfactual twin (the approaches are shorter)
 KEEP = 12  # candidates kept per episode, type and answer class (the train split has ~440 000 scenes)
 
@@ -709,7 +709,7 @@ def _primitive_steps(r: DecisionStep, c: Q.Candidate) -> list[tuple[str, str]]:
         return [("observe", f"{d:.1f} m to {_my(f['target'])}, my speed {f['speed']:.2f} m/s, acceleration "
                             f"{f['accel']:.2f} m/s^2."),
                 ("assess_risk", _travel_text(f)),
-                ("assess_risk", f"{reach:.1f} m {'>=' if reach >= d else '<'} {d:.1f} m: "
+                ("assess_risk", f"{_cmp(reach, d, '>=' if reach >= d else '<', _my(f['target']))}: "
                                 f"{'I get there' if reach >= d else 'I stop short of it'} within {f['horizon']:g} s."),
                 ("decide", f"{'Within' if c.answer == 'yes' else 'Not within'} reach in {f['horizon']:g} s: {c.answer}.")]
     if c.type == "P11":
@@ -733,6 +733,20 @@ def _travel_text(f: dict[str, Any]) -> str:
     return f"Distance in {h:g} s = v x {h:g} + 0.5 x a x {h:g}^2 = {v:.2f} x {h:g} + 0.5 x {_signed(a)} x {h * h:g} = {x:.1f} m."
 
 
+# version 4.0.0: the P10/P11 comparisons name the two distances.  "40.0 m >= 25.0 m: I get there" (3.0.0) left
+# implicit what was compared, and its reading order (the larger value wins) carried over to T3, where the smaller
+# time wins (reports/benchmark/phi3_cot_v4/analisi_T3_T4.md); set by build() from the version
+_NAMED_DISTANCES = False
+
+
+def _cmp(reach: float, d: float, op: str, what: str) -> str:
+    """The comparison of the distance I cover with the distance to ``what``; ``op`` is the one 3.0.0 printed."""
+    if not _NAMED_DISTANCES:
+        return f"{reach:.1f} m {op} {d:.1f} m"
+    return (f"distance I cover {reach:.1f} m, distance to {what} {d:.1f} m: the distance I cover is "
+            f"{'not shorter' if op == '>=' else 'shorter'}")
+
+
 def _entry_steps(f: dict[str, Any], answer: str) -> list[tuple[str, str]]:
     d, reach, h = f["distance"], f["reach"], f["horizon"]
     obs = ("observe", f"{d:.1f} m to the end of my approach lane, my speed {f['speed']:.2f} m/s, acceleration "
@@ -741,18 +755,18 @@ def _entry_steps(f: dict[str, Any], answer: str) -> list[tuple[str, str]]:
     rule = f["rule"]
     if rule == "committed":
         return [obs, ("recall", "I am committed to crossing: a committed vehicle does not stop before the line."), calc,
-                ("assess_risk", f"{reach:.1f} m >= {d:.1f} m: I reach the end of my lane within {h:g} s."),
+                ("assess_risk", f"{_cmp(reach, d, '>=', 'the end of my lane')}: I reach the end of my lane within {h:g} s."),
                 ("decide", f"I will enter the intersection within {h:g} s: {answer}.")]
     if rule == "queue":
         blocked = (f"{f['lead']} is stopped {f['lead_gap']:.1f} m ahead, before the line ({d:.1f} m): I am queued behind "
                    f"it and cannot pass it.")
         return [obs, ("observe", f"{f['lead']} [lead] gap {f['lead_gap']:.1f} m, speed {f['lead_speed']:.2f} m/s."), calc,
-                ("assess_risk", (f"{reach:.1f} m >= {d:.1f} m: kinematically I could reach the line, but " + blocked[0].lower()
+                ("assess_risk", (f"{_cmp(reach, d, '>=', 'the line')}: kinematically I could reach the line, but " + blocked[0].lower()
                                  + blocked[1:]) if reach >= d else blocked),
                 ("decide", f"I will not enter the intersection within {h:g} s: {answer}.")]
     if rule == "far-short":
         return [obs, calc,
-                ("assess_risk", f"{reach:.1f} m < {d:.1f} m: at my current acceleration I stay {d - reach:.1f} m short of "
+                ("assess_risk", f"{_cmp(reach, d, '<', 'the line')}: at my current acceleration I stay {d - reach:.1f} m short of "
                                 f"the line, more than {FAR_SHORT:g} m."),
                 ("decide", f"I cannot get to the intersection within {h:g} s: {answer}.")]
     if rule == "yield":
@@ -764,9 +778,9 @@ def _entry_steps(f: dict[str, Any], answer: str) -> list[tuple[str, str]]:
             lines.append(("infer_intent", f"{b['vehicle']} ({b['origin']}->{b['destination']}, not committed, ETA "
                                           f"{b['eta']:.2f} s) crosses my path and goes before me: {b['why']}."))
         lines.append(calc)
-        lines.append(("assess_risk", (f"{reach:.1f} m >= {d:.1f} m: kinematically I could reach the line, but I am not "
+        lines.append(("assess_risk", (f"{_cmp(reach, d, '>=', 'the line')}: kinematically I could reach the line, but I am not "
                                       f"committed and must let {name_list(who)} cross first." if reach >= d else
-                                      f"{reach:.1f} m < {d:.1f} m: I do not reach the line, and I must let "
+                                      f"{_cmp(reach, d, '<', 'the line')}: I do not reach the line, and I must let "
                                       f"{name_list(who)} cross first.")))
         lines.append(("decide", f"I yield: I will not enter the intersection within {h:g} s: {answer}."))
         return lines
@@ -778,7 +792,7 @@ def _entry_steps(f: dict[str, Any], answer: str) -> list[tuple[str, str]]:
                 ("recall", f"I am {d:.1f} m from the line, within my stopping distance ({f['speed']:.2f}^2 / (2 x "
                            f"{MAX_DECEL:g}) + 2 = {f['stopping']:.2f} m) with a free path: I commit and do not stop."),
                 calc,
-                ("assess_risk", f"{reach:.1f} m >= {d:.1f} m: I reach the end of my lane within {h:g} s."),
+                ("assess_risk", f"{_cmp(reach, d, '>=', 'the end of my lane')}: I reach the end of my lane within {h:g} s."),
                 ("decide", f"I will enter the intersection within {h:g} s: {answer}.")]
     raise ValueError(f"no entry rule {rule}")
 
@@ -901,6 +915,8 @@ def build(raw_dir: Path, splits_file: Path, split: str, *, seed: int, per_type: 
     Version 3.0.0: ``counts`` per type of V3_TYPES, ``contrast_share`` of the P9/P11 scenes also asked as
     P2/P10.  The V3 types come last and draw from their own random streams, so the samples of the other types
     are those of version 2.0.0, byte for byte (only their order in the file changes)."""
+    global _NAMED_DISTANCES
+    _NAMED_DISTANCES = tuple(int(x) for x in version.split(".")) >= (4, 0, 0)
     held_out = set(Q.TYPES) - set(TRAIN_TYPES)
     if held_out & set(types) or not set(types) <= set(ALL_TYPES):
         raise ValueError(f"trainable types are {TRAIN_TYPES} and {tuple(PRIMITIVES)}, not {types}")
