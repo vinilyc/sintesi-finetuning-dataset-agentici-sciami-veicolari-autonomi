@@ -100,7 +100,8 @@ def main() -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {len(done)}/{len(rows)} already answered, {len(todo)} to go", flush=True)
     for start in range(0, len(todo), args.chunk):
         chunk = todo[start:start + args.chunk]
-        out = model.complete([with_view(r["messages"], cfg.model.conflict_feature, cfg.model.v2v_cap) for r in chunk])
+        out = model.complete([with_view(r["messages"], cfg.model.conflict_feature, cfg.model.v2v_cap,
+                                        cfg.model.leader_moving) for r in chunk])
         with partial.open("a", encoding="utf-8") as f:
             for r, a in zip(chunk, out):
                 done[r["id"]] = a

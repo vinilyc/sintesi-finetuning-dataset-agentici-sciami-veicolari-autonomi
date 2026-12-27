@@ -58,6 +58,7 @@ FULL_LINES = 1  # conflicting claims of each kind written in full before groupin
 DEADLOCK_WAIT = 8.0  # [s]
 LEGACY_RANGE = 50.0  # [m] from the junction centre
 CLAIM_HISTORY = 6  # own past claims kept to match the epoch of the received ones
+STOPPED_SPEED = 0.5  # [m/s] a vehicle ahead slower than this is stopped (queue rule, and the prompt line of formats)
 START_ACCEL = 2.0  # [m/s^2] used to estimate the earliest arrival time
 
 
@@ -436,7 +437,7 @@ class IntersectionAgent(VehicleAgent):
             rb.observe(f"I am queued behind {lead.id}, {gap_of(lead):.1f} m ahead, which reaches the junction first.")
             self._claim(p, me.eta, committed=False, status="queued", waited=waited)
             car_following_options(p, rb, self.profile, cruise)
-            if lead.speed < 0.5 and gap_of(lead) < 8.0:
+            if lead.speed < STOPPED_SPEED and gap_of(lead) < 8.0:
                 rb.option(Maneuver.STOP, 0.0, 8, note=f"Wait in the queue behind the stopped {lead.id} "
                                                        f"({gap_of(lead):.1f} m ahead, less than 8 m).")
             return

@@ -27,6 +27,9 @@ class ModelSettings(_Config):
     # at the intersection at most this many crossing claims in full in the prompt, the others in one summary line
     # (src/dataset/formats.py v2v_view): it must match the build.v2v_cap of the training data (None = no cap)
     v2v_cap: StrictInt | None = Field(None, ge=0)  # strict: a YAML 'true' must not become a cap of 1
+    # at the intersection one line says whether the vehicle ahead is moving (src/dataset/formats.py leader_line):
+    # it must match the build.leader_moving of the training data
+    leader_moving: bool = False
 
 
 class LoraSettings(_Config):

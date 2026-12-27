@@ -99,7 +99,7 @@ def select(rollout_dir: Path, cfg: TrainingConfig, round_index: int, rng: random
             counts[kind] += 1
             sample = to_sample(record, cfg.model.format, {"source": f"round_{round_index:02d}", "selection": kind,
                                                           "intervention": step.intervention},
-                               cfg.model.conflict_feature, cfg.model.v2v_cap)
+                               cfg.model.conflict_feature, cfg.model.v2v_cap, cfg.model.leader_moving)
             samples += [sample] * repeat
     return samples, counts
 
@@ -127,7 +127,7 @@ def benchmark(cfg: TrainingConfig, adapter: Path | str | None, out_dir: Path, pr
     else:
         weights = None if adapter == BASE_MODEL else str(adapter)
         make_controller = ModelController(cfg.model.base, weights, cfg.inference, cfg.model.format,
-                                          cfg.model.conflict_feature, cfg.model.v2v_cap)
+                                          cfg.model.conflict_feature, cfg.model.v2v_cap, cfg.model.leader_moving)
         run_rollouts(b.specs(), out_dir / "rollouts", b.duration, make_controller, str(adapter), progress, workers,
                      stop_at)
         result = {"model": str(adapter), "closed_loop": closed_loop_metrics(out_dir / "rollouts")}
@@ -137,8 +137,8 @@ def benchmark(cfg: TrainingConfig, adapter: Path | str | None, out_dir: Path, pr
             test = PROJECT_ROOT / cfg.sft.data / cfg.model.format / "test.jsonl"
             samples = subsample(read_jsonl(test), b.open_loop_samples, seed=0)
             # same view as the closed loop (idempotent on data already built with the conflict line / cap)
-            answers = model.complete([with_view(s["messages"][:2], cfg.model.conflict_feature, cfg.model.v2v_cap)
-                                      for s in samples])
+            answers = model.complete([with_view(s["messages"][:2], cfg.model.conflict_feature, cfg.model.v2v_cap,
+                                                cfg.model.leader_moving) for s in samples])
             result["open_loop"] = open_loop_metrics(samples, answers)
             if own:
                 model.close()
@@ -265,7 +265,7 @@ def run(cfg: TrainingConfig, config_path: Path, progress=print) -> dict[str, Any
         specs = curriculum(list(cfg.benchmark.scenarios), ro.episodes_per_scenario, ro.seed_start + 100 * r,
                            ro.nominal_share, collector_bench["closed_loop"]["failure_rates"], rng)
         make_controller = ModelController(cfg.model.base, collector["adapter"], cfg.inference, cfg.model.format,
-                                          cfg.model.conflict_feature, cfg.model.v2v_cap)
+                                          cfg.model.conflict_feature, cfg.model.v2v_cap, cfg.model.leader_moving)
         run_rollouts(specs, rdir / DAGGER_ROLLOUTS, ro.duration, make_controller, collector["adapter"], progress,
                      cfg.inference.workers)
 

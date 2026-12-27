@@ -19,9 +19,9 @@ import re
 from types import SimpleNamespace
 from typing import Any
 
-from src.agents.policies.common import safe_gap
-from src.agents.policies.intersection import (_IN, _OUT, CLAIM_TTL, RIGHT_OF, Claim, path_relation, side_of,
-                                              well_formed_claim)
+from src.agents.policies.common import nearest, safe_gap
+from src.agents.policies.intersection import (_IN, _OUT, CLAIM_TTL, RIGHT_OF, STOPPED_SPEED, Claim, path_relation,
+                                              side_of, well_formed_claim)
 from src.agents.policies.merge import INTENT_TTL, merge_gap, merge_urgency
 from src.agents.schema import (LEADING_RELATIONS, AgentProfile, DecisionStep, Maneuver, NeighborObservation, Relation,
                                Topic, V2VMessage)
@@ -398,7 +398,65 @@ def cap_v2v_text(prompt: str, cap: int, inbox_age: float = INBOX_AGE) -> str:
     return "\n".join(out) + sep + tail
 
 
-def render_prompt(r: DecisionStep, conflict: bool | str = False, v2v_cap: int | None = None) -> str:
+# --------------------------------------------------------------------------- #
+# Vehicle ahead: moving or stopped, computed in the intersection prompt
+# --------------------------------------------------------------------------- #
+
+_LEADER_START = "Vehicle ahead"
+_LEAD_LINE = re.compile(r"^- (\S+) \[lead\] (gap |distance |alongside \(overlap )(-?\d+(?:\.\d+)?) m.*?, "
+                        r"speed (\d+(?:\.\d+)?) m/s")
+
+
+def leader_line(lead: tuple[str, float] | None) -> str:
+    """Whether the vehicle ahead (id, speed) is moving, as the expert's queue rule decides it (perception, not model).
+
+    Only the result, one fixed line under the sensors: ``Vehicle ahead (ag_E_3) moving: yes|no``, or
+    ``Vehicle ahead: none``.  Stopped is slower than ``STOPPED_SPEED``, the threshold with which the expert waits
+    in the queue; the models also wait behind vehicles that are moving.
+    """
+    if lead is None:
+        return f"{_LEADER_START}: none"
+    vid, speed = lead
+    return f"{_LEADER_START} ({vid}) moving: {'no' if speed < STOPPED_SPEED else 'yes'}"
+
+
+def _leader(r: DecisionStep) -> tuple[str, float] | None:
+    lead = nearest(r.perception, Relation.LEAD)
+    return None if lead is None else (lead.id, lead.speed)
+
+
+def add_leader_line(prompt: str) -> str:
+    """The line of ``render_prompt(r, leader_moving=True)`` added to an already rendered prompt (or user message).
+
+    For the frozen evaluation prompts and the existing dataset files, whose records are not at hand: the vehicle
+    ahead and its speed (two decimals, as perceived) are printed.  Only the observation (the text before the first
+    blank line) is read; prompts of other scenarios come back unchanged.  Idempotent."""
+    head, sep, tail = prompt.partition("\n\n")
+    lines = head.split("\n")
+    if lines[0] != f"Scenario: {SCENARIO_CONTEXT[INTERSECTION]}":
+        return prompt
+    sensors = [i for i, s in enumerate(lines) if s.startswith("Sensors:")]
+    headers = [i for i, s in enumerate(lines) if s.startswith(_V2V_HEADER)]
+    if len(sensors) != 1 or len(headers) != 1 or sensors[0] > headers[0]:
+        raise ValueError("an intersection prompt has one sensors header, then one V2V inbox header")
+    s, h = sensors[0], headers[0]
+    if lines[h - 1].startswith(_LEADER_START):
+        return prompt
+    leads = []
+    for line in lines[s + 1:h]:
+        if "[lead]" not in line:
+            continue
+        m = _LEAD_LINE.match(line)
+        if m is None:
+            raise ValueError(f"unexpected line of the vehicle ahead: {line!r}")
+        where = float(m.group(3))
+        leads.append((-where if m.group(2).startswith("alongside") else where, m.group(1), float(m.group(4))))
+    lead = min(leads, key=lambda x: x[0])[1:] if leads else None
+    return "\n".join(lines[:h] + [leader_line(lead)] + lines[h:]) + sep + tail
+
+
+def render_prompt(r: DecisionStep, conflict: bool | str = False, v2v_cap: int | None = None,
+                  leader_moving: bool = False) -> str:
     """Natural-language rendering of everything the agent knows at decision time.
 
     ``conflict``: each crossing claim received (inbox and memory) also gets :func:`conflict_feature`
@@ -406,6 +464,8 @@ def render_prompt(r: DecisionStep, conflict: bool | str = False, v2v_cap: int | 
     :func:`conflict_style` (True = ``full``).
     ``v2v_cap``: at the intersection at most this many crossing claims in full, the others in one summary line
     (:func:`v2v_view`, :func:`v2v_summary`; dataset option ``build.v2v_cap``, model option ``model.v2v_cap``).
+    ``leader_moving``: at the intersection one line under the sensors says whether the vehicle ahead is moving
+    (:func:`leader_line`; dataset option ``build.leader_moving``, model option ``model.leader_moving``).
     """
     summary = None
     if v2v_cap is not None:
@@ -435,6 +495,8 @@ def render_prompt(r: DecisionStep, conflict: bool | str = False, v2v_cap: int | 
     urgency = merge_urgency(road.distance_to_lane_end or 0.0) if road.extras.get("on_acceleration_lane") else None
     lines += [_neighbor_line(n, e.speed, prof, urgency) for n in p.neighbors]
     lines += _merger_lines(r)
+    if leader_moving and r.scenario == INTERSECTION:
+        lines.append(leader_line(_leader(r)))
     lines.append("V2V inbox:" if p.inbox else "V2V inbox: empty")
     lines += [_message_line(m, a.id, movement, style or "full") for m in p.inbox]
     if summary is not None:
@@ -543,7 +605,8 @@ def render_answer(r: DecisionStep, fmt: str) -> str:
 
 
 def to_sample(r: DecisionStep, fmt: str, meta: dict[str, Any] | None = None,
-              conflict: bool | str = False, v2v_cap: int | None = None) -> dict[str, Any]:
+              conflict: bool | str = False, v2v_cap: int | None = None,
+              leader_moving: bool = False) -> dict[str, Any]:
     """Chat sample (``messages`` format accepted by TRL/HF chat templates) plus metadata.
 
     The metadata describe the record, also with ``v2v_cap`` (``n_messages_in`` counts the whole inbox), so that
@@ -553,7 +616,7 @@ def to_sample(r: DecisionStep, fmt: str, meta: dict[str, Any] | None = None,
         "id": f"{r.episode_id}/{r.agent.id}/{r.step}",
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"{render_prompt(r, conflict, v2v_cap)}\n\n{instruction}"},
+            {"role": "user", "content": f"{render_prompt(r, conflict, v2v_cap, leader_moving)}\n\n{instruction}"},
             {"role": "assistant", "content": render_answer(r, fmt)},
         ],
         "meta": {

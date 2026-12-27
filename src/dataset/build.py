@@ -46,6 +46,8 @@ class BuildConfig(_Config):
     # at the intersection at most this many crossing claims in full in the prompt, the others in
     # one summary line (formats.v2v_view); None = no cap
     v2v_cap: StrictInt | None = Field(None, ge=0)  # strict: a YAML 'true' must not become a cap of 1
+    # at the intersection one line says whether the vehicle ahead is moving (formats.leader_line)
+    leader_moving: bool = False
 
 
 def build(config: BuildConfig, root: Path, progress=print) -> dict[str, Any]:
@@ -88,7 +90,8 @@ def build(config: BuildConfig, root: Path, progress=print) -> dict[str, Any]:
                 moment = moment_of(r)
                 row_meta = {**meta, "moment": moment} if config.balance.by_moment else meta
                 for fmt in config.formats:
-                    files[(fmt, split)].write(json.dumps(to_sample(r, fmt, row_meta, config.conflict_feature, config.v2v_cap), ensure_ascii=False) + "\n")
+                    sample = to_sample(r, fmt, row_meta, config.conflict_feature, config.v2v_cap, config.leader_moving)
+                    files[(fmt, split)].write(json.dumps(sample, ensure_ascii=False) + "\n")
                 if split == "train":
                     key = (r.scenario, r.action.maneuver.value)
                     train_keys.append((*key, moment) if config.balance.by_moment else key)
