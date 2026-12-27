@@ -1,0 +1,432 @@
+{
+  "label": "phi3_cot_v6",
+  "base": "microsoft/Phi-3-mini-4k-instruct",
+  "adapter": "models/phi3_cot_v6_round_00/adapter",
+  "quantization": "none",
+  "max_new_tokens": 1024,
+  "cache_len": 4096,
+  "domain": {
+    "benchmark_version": "1.0.0",
+    "questions": 1346,
+    "too_long": 0,
+    "groups": {
+      "all": {
+        "n": 1346,
+        "accuracy": 0.87,
+        "ci95": [
+          0.851,
+          0.8869
+        ],
+        "parse_rate": 0.9911,
+        "structure_rate": 0.9948,
+        "format_exact_rate": 0.9948,
+        "perception_fidelity": 0.971,
+        "unknown_vehicle_rate": 0.0007
+      },
+      "block:context": {
+        "n": 1046,
+        "accuracy": 0.9216,
+        "ci95": [
+          0.9037,
+          0.9364
+        ],
+        "parse_rate": 0.9933,
+        "structure_rate": 0.9943,
+        "format_exact_rate": 0.9943,
+        "perception_fidelity": 0.9807,
+        "unknown_vehicle_rate": 0.0
+      },
+      "block:simulation": {
+        "n": 300,
+        "accuracy": 0.69,
+        "ci95": [
+          0.6355,
+          0.7397
+        ],
+        "parse_rate": 0.9833,
+        "structure_rate": 0.9967,
+        "format_exact_rate": 0.9967,
+        "perception_fidelity": 0.9569,
+        "unknown_vehicle_rate": 0.0033
+      },
+      "dimension:spatial": {
+        "n": 598,
+        "accuracy": 0.9465,
+        "ci95": [
+          0.9254,
+          0.9618
+        ],
+        "parse_rate": 0.9983,
+        "structure_rate": 0.995,
+        "format_exact_rate": 0.995,
+        "perception_fidelity": 0.9885,
+        "unknown_vehicle_rate": 0.0
+      },
+      "dimension:temporal": {
+        "n": 748,
+        "accuracy": 0.8088,
+        "ci95": [
+          0.7791,
+          0.8354
+        ],
+        "parse_rate": 0.9853,
+        "structure_rate": 0.9947,
+        "format_exact_rate": 0.9947,
+        "perception_fidelity": 0.9662,
+        "unknown_vehicle_rate": 0.0013
+      },
+      "scenario:adaptive_convoy": {
+        "n": 276,
+        "accuracy": 0.8949,
+        "ci95": [
+          0.8532,
+          0.9258
+        ],
+        "parse_rate": 0.9964,
+        "structure_rate": 0.9891,
+        "format_exact_rate": 0.9891,
+        "perception_fidelity": 0.9791,
+        "unknown_vehicle_rate": 0.0036
+      },
+      "scenario:lane_merge": {
+        "n": 339,
+        "accuracy": 0.9233,
+        "ci95": [
+          0.89,
+          0.9471
+        ],
+        "parse_rate": 0.9971,
+        "structure_rate": 0.9971,
+        "format_exact_rate": 0.9971,
+        "perception_fidelity": 0.9907,
+        "unknown_vehicle_rate": 0.0
+      },
+      "scenario:unsignalized_intersection": {
+        "n": 731,
+        "accuracy": 0.8358,
+        "ci95": [
+          0.8072,
+          0.8609
+        ],
+        "parse_rate": 0.9863,
+        "structure_rate": 0.9959,
+        "format_exact_rate": 0.9959,
+        "perception_fidelity": 0.9627,
+        "unknown_vehicle_rate": 0.0
+      },
+      "training:held_out": {
+        "n": 750,
+        "accuracy": 0.7813,
+        "ci95": [
+          0.7504,
+          0.8094
+        ],
+        "parse_rate": 0.9867,
+        "structure_rate": 0.9907,
+        "format_exact_rate": 0.9907,
+        "perception_fidelity": 0.9539,
+        "unknown_vehicle_rate": 0.0013
+      },
+      "training:trained": {
+        "n": 596,
+        "accuracy": 0.9815,
+        "ci95": [
+          0.9673,
+          0.9897
+        ],
+        "parse_rate": 0.9966,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 0.9993,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:S1": {
+        "n": 150,
+        "accuracy": 0.9933,
+        "ci95": [
+          0.9632,
+          0.9988
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:S2": {
+        "n": 150,
+        "accuracy": 0.9867,
+        "ci95": [
+          0.9527,
+          0.9963
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": null,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:S3": {
+        "n": 148,
+        "accuracy": 0.9595,
+        "ci95": [
+          0.9144,
+          0.9813
+        ],
+        "parse_rate": 0.9932,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:S4": {
+        "n": 150,
+        "accuracy": 0.8467,
+        "ci95": [
+          0.7804,
+          0.8956
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 0.98,
+        "format_exact_rate": 0.98,
+        "perception_fidelity": 0.9608,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T1": {
+        "n": 150,
+        "accuracy": 0.9867,
+        "ci95": [
+          0.9527,
+          0.9963
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 0.9983,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T2": {
+        "n": 148,
+        "accuracy": 0.9865,
+        "ci95": [
+          0.9521,
+          0.9963
+        ],
+        "parse_rate": 0.9932,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 1.0,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T3": {
+        "n": 150,
+        "accuracy": 0.6933,
+        "ci95": [
+          0.6155,
+          0.7615
+        ],
+        "parse_rate": 0.9667,
+        "structure_rate": 0.98,
+        "format_exact_rate": 0.98,
+        "perception_fidelity": 0.9434,
+        "unknown_vehicle_rate": 0.0
+      },
+      "type:T4": {
+        "n": 150,
+        "accuracy": 0.68,
+        "ci95": [
+          0.6017,
+          0.7494
+        ],
+        "parse_rate": 0.9667,
+        "structure_rate": 0.9933,
+        "format_exact_rate": 0.9933,
+        "perception_fidelity": 0.9729,
+        "unknown_vehicle_rate": 0.0067
+      },
+      "type:T5": {
+        "n": 150,
+        "accuracy": 0.7,
+        "ci95": [
+          0.6224,
+          0.7676
+        ],
+        "parse_rate": 1.0,
+        "structure_rate": 1.0,
+        "format_exact_rate": 1.0,
+        "perception_fidelity": 0.9503,
+        "unknown_vehicle_rate": 0.0
+      }
+    }
+  },
+  "action": {
+    "format": "cot",
+    "too_long": 42,
+    "open_loop": {
+      "overall": {
+        "samples": 600,
+        "parse_rate": 0.925,
+        "maneuver_accuracy": 0.8167,
+        "maneuver_balanced_accuracy": 0.7931,
+        "agreement": 0.795,
+        "message_agreement": 0.8867,
+        "target_speed_mae": 0.1092
+      },
+      "scenarios": {
+        "adaptive_convoy": {
+          "samples": 113,
+          "parse_rate": 1.0,
+          "maneuver_accuracy": 0.9912,
+          "agreement": 0.9292,
+          "message_agreement": 0.9912
+        },
+        "lane_merge": {
+          "samples": 215,
+          "parse_rate": 1.0,
+          "maneuver_accuracy": 0.893,
+          "agreement": 0.8791,
+          "message_agreement": 0.986
+        },
+        "unsignalized_intersection": {
+          "samples": 272,
+          "parse_rate": 0.8346,
+          "maneuver_accuracy": 0.6838,
+          "agreement": 0.6728,
+          "message_agreement": 0.7647
+        }
+      },
+      "confusion": {
+        "accelerate": {
+          "accelerate": 53,
+          "invalid": 4,
+          "maintain_speed": 1
+        },
+        "decelerate": {
+          "decelerate": 60,
+          "invalid": 4,
+          "maintain_speed": 2,
+          "yield": 1
+        },
+        "follow": {
+          "follow": 102,
+          "decelerate": 1
+        },
+        "maintain_speed": {
+          "maintain_speed": 198,
+          "yield": 5,
+          "decelerate": 17,
+          "invalid": 6,
+          "accelerate": 9,
+          "proceed": 2,
+          "open_gap": 1
+        },
+        "open_gap": {
+          "open_gap": 4
+        },
+        "proceed": {
+          "proceed": 16,
+          "yield": 4,
+          "maintain_speed": 1,
+          "accelerate": 1,
+          "decelerate": 1,
+          "stop": 1
+        },
+        "stop": {
+          "invalid": 31,
+          "stop": 47,
+          "maintain_speed": 3,
+          "decelerate": 5
+        },
+        "yield": {
+          "yield": 10,
+          "stop": 4,
+          "decelerate": 2,
+          "proceed": 3,
+          "accelerate": 1
+        }
+      }
+    },
+    "open_loop_fitting": {
+      "overall": {
+        "samples": 558,
+        "parse_rate": 0.9946,
+        "maneuver_accuracy": 0.8781,
+        "maneuver_balanced_accuracy": 0.8456,
+        "agreement": 0.8548,
+        "message_agreement": 0.9534,
+        "target_speed_mae": 0.1092
+      },
+      "scenarios": {
+        "adaptive_convoy": {
+          "samples": 113,
+          "parse_rate": 1.0,
+          "maneuver_accuracy": 0.9912,
+          "agreement": 0.9292,
+          "message_agreement": 0.9912
+        },
+        "lane_merge": {
+          "samples": 215,
+          "parse_rate": 1.0,
+          "maneuver_accuracy": 0.893,
+          "agreement": 0.8791,
+          "message_agreement": 0.986
+        },
+        "unsignalized_intersection": {
+          "samples": 230,
+          "parse_rate": 0.987,
+          "maneuver_accuracy": 0.8087,
+          "agreement": 0.7957,
+          "message_agreement": 0.9043
+        }
+      },
+      "confusion": {
+        "accelerate": {
+          "accelerate": 53,
+          "maintain_speed": 1
+        },
+        "decelerate": {
+          "decelerate": 60,
+          "maintain_speed": 2,
+          "yield": 1
+        },
+        "follow": {
+          "follow": 102,
+          "decelerate": 1
+        },
+        "maintain_speed": {
+          "maintain_speed": 198,
+          "yield": 5,
+          "decelerate": 17,
+          "accelerate": 9,
+          "proceed": 2,
+          "invalid": 1,
+          "open_gap": 1
+        },
+        "open_gap": {
+          "open_gap": 4
+        },
+        "proceed": {
+          "proceed": 16,
+          "yield": 4,
+          "maintain_speed": 1,
+          "accelerate": 1,
+          "decelerate": 1,
+          "stop": 1
+        },
+        "stop": {
+          "stop": 47,
+          "maintain_speed": 3,
+          "invalid": 2,
+          "decelerate": 5
+        },
+        "yield": {
+          "yield": 10,
+          "stop": 4,
+          "decelerate": 2,
+          "proceed": 3,
+          "accelerate": 1
+        }
+      }
+    }
+  }
+}
